@@ -1,0 +1,131 @@
+{
+  "check1_run_folders": {
+    "run1_scratch_yolov8n": {
+      "weights/best.pt": true,
+      "weights/last.pt": true,
+      "results.png": true,
+      "results.csv": true,
+      "args.yaml": true,
+      "confusion_matrix.png": true,
+      "PR_curve.png": true,
+      "all_present": true,
+      "best_pt_mb": 5.93
+    },
+    "run2_baseline_yolov8n": {
+      "weights/best.pt": true,
+      "weights/last.pt": true,
+      "results.png": true,
+      "results.csv": true,
+      "args.yaml": true,
+      "confusion_matrix.png": true,
+      "PR_curve.png": true,
+      "all_present": true,
+      "best_pt_mb": 5.96
+    },
+    "run3_final_yolov8s": {
+      "weights/best.pt": true,
+      "weights/last.pt": true,
+      "results.png": true,
+      "results.csv": true,
+      "args.yaml": true,
+      "confusion_matrix.png": true,
+      "PR_curve.png": true,
+      "all_present": true,
+      "best_pt_mb": 21.45
+    }
+  },
+  "check6_model_names_match_data_yaml": {
+    "model_names": {
+      "0": "helmet",
+      "1": "no_helmet"
+    },
+    "data_yaml_names": {
+      "0": "helmet",
+      "1": "no_helmet"
+    },
+    "exact_match": true
+  },
+  "check6_val_16_predictions": {
+    "grid_image": "/Users/ajayparmar/SiteSentinal/assets/checkpoint3_val_predictions_16.jpg",
+    "total_images_tested": 16,
+    "total_helmet_boxes_predicted": 37,
+    "total_no_helmet_boxes_predicted": 34,
+    "samples": [
+      {
+        "file": "005090_jpg.rf.dba2b3892d259d40bd74ca84c590fc17.jpg",
+        "helmet_detected": 4,
+        "no_helmet_detected": 2,
+        "confidences": [
+          0.76,
+          0.72,
+          0.64,
+          0.63,
+          0.59,
+          0.42
+        ]
+      },
+      {
+        "file": "004851_jpg.rf.4984ce348d272f6d37af7c631eca3a37.jpg",
+        "helmet_detected": 1,
+        "no_helmet_detected": 2,
+        "confidences": [
+          0.62,
+          0.55,
+          0.47
+        ]
+      },
+      {
+        "file": "002330_jpg.rf.47a5cb2cb07f1a98c623a395235b6fa4.jpg",
+        "helmet_detected": 2,
+        "no_helmet_detected": 0,
+        "confidences": [
+          0.53,
+          0.4
+        ]
+      },
+      {
+        "file": "002050_jpg.rf.33213ce57363e3d691ced33f5caeebd4.jpg",
+        "helmet_detected": 1,
+        "no_helmet_detected": 0,
+        "confidences": [
+          0.6
+        ]
+      },
+      {
+        "file": "002771_jpg.rf.d16145a4b877c50e87d55a48efc1ffbb.jpg",
+        "helmet_detected": 2,
+        "no_helmet_detected": 2,
+        "confidences": [
+          0.69,
+          0.62,
+          0.55,
+          0.49
+        ]
+      },
+      {
+        "file": "002968_jpg.rf.d5953a36f1fd5c5a306a9df64539bee6.jpg",
+        "helmet_detected": 3,
+        "no_helmet_detected": 1,
+        "confidences": [
+          0.79,
+          0.73,
+          0.53,
+          0.34
+        ]
+      }
+    ]
+  },
+  "check6_external_out_of_dataset_predictions": {
+    "grid_image": "/Users/ajayparmar/SiteSentinal/assets/checkpoint3_external_predictions.jpg",
+    "samples": [
+      {
+        "file": "external_construction_workers_1.jpg",
+        "helmet_detected": 1,
+        "no_helmet_detected": 0,
+        "confidences": [
+          0.4
+        ]
+      }
+    ]
+  }
+}
