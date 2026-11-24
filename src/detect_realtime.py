@@ -4,24 +4,21 @@ SiteSentinel — Checkpoint 5: Real-Time Webcam & Video Detection Script.
 
 Features:
 - Accepts live webcam (--source 0) or video file (--source path/to/video.mp4)
-- Runs fine-tuned YOLOv8s (models/best.pt) on each frame using GPU/MPS acceleration
-- Draws color-coded bounding boxes (Green = helmet, Red = no_helmet) and confidence scores
-- Displays live FPS (instantaneous & smoothed average), compliant count, violation count,
-  and active confidence threshold on screen
+- Requests & verifies webcam capture resolution (--cam-width, --cam-height)
+- Guarantees camera & window release via try...finally (camera light always turns off)
+- Uses O(1) constant-memory rolling deques (collections.deque(maxlen=300)) + running sums
+  so long-running 24/7 sessions never leak memory
+- Displays honest End-to-End FPS (frame read + inference + drawing) alongside inference ms
 - Interactive hotkeys in live window mode:
     '1' -> conf=0.30 | '2' -> conf=0.50 | '3' -> conf=0.70 | 'q' / ESC -> quit
-
-Usage:
-  # Live webcam
-  python3 src/detect_realtime.py --source 0 --conf 0.35 --show
-
-  # Video file (display on screen and/or save annotated MP4)
-  python3 src/detect_realtime.py --source assets/sample_construction_video.mp4 --conf 0.35 --save-video assets/sample_construction_video_annotated.mp4
 """
 
 import argparse
 import json
+import platform
 import time
+import tracemalloc
+from collections import deque
 from pathlib import Path
 
 import cv2
@@ -41,7 +38,9 @@ COLOR_FPS = (56, 189, 248)         # Cyan-Blue
 COLOR_ALERT = (68, 68, 239)
 
 
-def get_best_device() -> str:
+def get_best_device(requested: str | None = None) -> str:
+    if requested:
+        return requested
     if torch.cuda.is_available():
         return "0"
     if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
@@ -49,15 +48,24 @@ def get_best_device() -> str:
     return "cpu"
 
 
+def get_hardware_description(device: str) -> str:
+    chip = platform.processor() or platform.machine()
+    if device == "mps":
+        return f"Apple Silicon Mac ({chip}, MPS GPU)"
+    if device in ("0", "cuda", "cuda:0") and torch.cuda.is_available():
+        return f"NVIDIA GPU ({torch.cuda.get_device_name(0)}, CUDA)"
+    return f"Mac CPU ({chip}, CPU-only)"
+
+
 def annotate_frame(
     frame: np.ndarray,
     result,
-    fps_ema: float,
+    e2e_fps_ema: float,
     infer_ms: float,
     conf_thresh: float,
     condition_label: str = "",
 ) -> tuple[np.ndarray, int, int]:
-    """Draw detections and the live SiteSentinel HUD (FPS, counts, threshold) onto a BGR frame."""
+    """Draw detections and the live SiteSentinel HUD (End-to-End FPS, counts, threshold) onto a BGR frame."""
     annotated = frame.copy()
     H, W = annotated.shape[:2]
 
@@ -101,14 +109,14 @@ def annotate_frame(
     cv2.rectangle(overlay, (0, 0), (W, banner_h), COLOR_HUD_BG, -1)
     cv2.addWeighted(overlay, 0.84, annotated, 0.16, 0, annotated)
 
-    # FPS + Latency indicator (left)
-    fps_str = f"FPS: {fps_ema:.1f} ({infer_ms:.1f} ms)"
-    cv2.putText(annotated, fps_str, (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.68, COLOR_FPS, 2, cv2.LINE_AA)
+    # Honest End-to-End FPS + Model Inference Latency indicator (left)
+    fps_str = f"E2E FPS: {e2e_fps_ema:.1f} (Infer: {infer_ms:.1f}ms)"
+    cv2.putText(annotated, fps_str, (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.62, COLOR_FPS, 2, cv2.LINE_AA)
 
     # Live helmet / no_helmet counters & threshold (right)
-    status_str = f"Helmet: {n_helmet} | No-Helmet: {n_no_helmet} | Conf: {conf_thresh:.2f}"
+    status_str = f"Helmet:{n_helmet} | No-Helmet:{n_no_helmet} | Conf:{conf_thresh:.2f}"
     status_col = COLOR_ALERT if n_no_helmet > 0 else COLOR_HELMET
-    cv2.putText(annotated, status_str, (240, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.60, status_col, 2, cv2.LINE_AA)
+    cv2.putText(annotated, status_str, (285, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.58, status_col, 2, cv2.LINE_AA)
 
     if condition_label:
         cv2.putText(
@@ -116,7 +124,7 @@ def annotate_frame(
             condition_label,
             (12, 54),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.52,
+            0.50,
             (203, 213, 225),
             1,
             cv2.LINE_AA,
@@ -130,25 +138,34 @@ def run_stream(
     model_path: Path = DEFAULT_MODEL,
     conf_thresh: float = 0.35,
     imgsz: int = 640,
+    device_override: str | None = None,
+    cam_width: int = 1280,
+    cam_height: int = 720,
     show: bool = False,
     save_video: Path | None = None,
     max_frames: int = 0,
     save_summary: Path | None = None,
 ) -> dict:
-    device = get_best_device()
+    device = get_best_device(device_override)
+    hw_desc = get_hardware_description(device)
     model = YOLO(str(model_path))
 
-    # Warm-up pass on dummy tensor so first-frame compilation doesn't skew FPS
+    # Warm-up pass so first-frame compilation doesn't skew FPS
     dummy = np.zeros((imgsz, imgsz, 3), dtype=np.uint8)
     model.predict(source=dummy, imgsz=imgsz, conf=conf_thresh, device=device, verbose=False)
 
-    cap_source = int(source) if source.isdigit() else source
+    is_webcam = source.isdigit()
+    cap_source = int(source) if is_webcam else source
     cap = cv2.VideoCapture(cap_source)
     if not cap.isOpened():
         raise RuntimeError(f"Could not open video source: {source}")
 
-    in_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 640)
-    in_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 640)
+    if is_webcam:
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, cam_width)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cam_height)
+
+    actual_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 640)
+    actual_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 640)
     src_fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
     if src_fps <= 0 or src_fps > 240:
         src_fps = 30.0
@@ -157,91 +174,114 @@ def run_stream(
     if save_video is not None:
         save_video.parent.mkdir(parents=True, exist_ok=True)
         fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-        writer = cv2.VideoWriter(str(save_video), fourcc, src_fps, (in_w, in_h))
+        writer = cv2.VideoWriter(str(save_video), fourcc, src_fps, (actual_w, actual_h))
 
+    # O(1) bounded memory buffers (never grows unbounded over multi-hour runs)
+    recent_e2e_fps = deque(maxlen=300)
+    recent_infer_ms = deque(maxlen=300)
+    sum_e2e_fps = 0.0
+    sum_infer_ms = 0.0
     frame_idx = 0
-    fps_ema = 0.0
-    frame_fps_list = []
-    infer_ms_list = []
+    e2e_fps_ema = 0.0
     total_helmet_detections = 0
     total_no_helmet_detections = 0
     frames_with_violation = 0
 
-    while True:
-        ret, frame = cap.read()
-        if not ret:
-            break
+    tracemalloc.start()
+    mem_start_kb = tracemalloc.get_traced_memory()[0] / 1024.0
 
-        t_start = time.perf_counter()
-        results = model.predict(
-            source=frame,
-            imgsz=imgsz,
-            conf=conf_thresh,
-            device=device,
-            verbose=False,
-        )
-        t_infer = time.perf_counter()
-
-        infer_ms = (t_infer - t_start) * 1000.0
-        inst_fps = 1000.0 / max(0.1, infer_ms)
-        fps_ema = inst_fps if frame_idx == 0 else (0.85 * fps_ema + 0.15 * inst_fps)
-
-        annotated, n_h, n_nh = annotate_frame(frame, results[0], fps_ema, infer_ms, conf_thresh)
-
-        t_end = time.perf_counter()
-        loop_fps = 1.0 / max(1e-5, t_end - t_start)
-
-        frame_fps_list.append(loop_fps)
-        infer_ms_list.append(infer_ms)
-        total_helmet_detections += n_h
-        total_no_helmet_detections += n_nh
-        if n_nh > 0:
-            frames_with_violation += 1
-
-        if writer is not None:
-            writer.write(annotated)
-
-        if show:
-            cv2.imshow("SiteSentinel - Real-Time Safety Monitor (1:0.3 2:0.5 3:0.7 q:Quit)", annotated)
-            key = cv2.waitKey(1) & 0xFF
-            if key in (ord("q"), 27):
+    try:
+        while True:
+            t_frame_start = time.perf_counter()
+            ret, frame = cap.read()
+            if not ret:
                 break
-            elif key == ord("1"):
-                conf_thresh = 0.30
-            elif key == ord("2"):
-                conf_thresh = 0.50
-            elif key == ord("3"):
-                conf_thresh = 0.70
 
-        frame_idx += 1
-        if max_frames > 0 and frame_idx >= max_frames:
-            break
+            t_infer_start = time.perf_counter()
+            results = model.predict(
+                source=frame,
+                imgsz=imgsz,
+                conf=conf_thresh,
+                device=device,
+                verbose=False,
+            )
+            t_infer_end = time.perf_counter()
+            infer_ms = (t_infer_end - t_infer_start) * 1000.0
 
-    cap.release()
-    if writer is not None:
-        writer.release()
-    if show:
-        cv2.destroyAllWindows()
+            # Estimate current frame E2E FPS for HUD display
+            prev_fps = e2e_fps_ema if frame_idx > 0 else (1000.0 / max(0.1, infer_ms))
+            annotated, n_h, n_nh = annotate_frame(frame, results[0], prev_fps, infer_ms, conf_thresh)
 
-    avg_loop_fps = round(float(np.mean(frame_fps_list)), 2) if frame_fps_list else 0.0
-    median_loop_fps = round(float(np.median(frame_fps_list)), 2) if frame_fps_list else 0.0
-    avg_infer_ms = round(float(np.mean(infer_ms_list)), 2) if infer_ms_list else 0.0
-    pure_infer_fps = round(1000.0 / max(0.1, avg_infer_ms), 2) if avg_infer_ms > 0 else 0.0
+            if writer is not None:
+                writer.write(annotated)
+
+            if show:
+                cv2.imshow("SiteSentinel - Real-Time Safety Monitor (1:0.3 2:0.5 3:0.7 q:Quit)", annotated)
+                key = cv2.waitKey(1) & 0xFF
+                if key in (ord("q"), 27):
+                    break
+                elif key == ord("1"):
+                    conf_thresh = 0.30
+                elif key == ord("2"):
+                    conf_thresh = 0.50
+                elif key == ord("3"):
+                    conf_thresh = 0.70
+
+            t_frame_end = time.perf_counter()
+            e2e_ms = (t_frame_end - t_frame_start) * 1000.0
+            inst_e2e_fps = 1000.0 / max(0.1, e2e_ms)
+            e2e_fps_ema = inst_e2e_fps if frame_idx == 0 else (0.85 * e2e_fps_ema + 0.15 * inst_e2e_fps)
+
+            recent_e2e_fps.append(inst_e2e_fps)
+            recent_infer_ms.append(infer_ms)
+            sum_e2e_fps += inst_e2e_fps
+            sum_infer_ms += infer_ms
+
+            total_helmet_detections += n_h
+            total_no_helmet_detections += n_nh
+            if n_nh > 0:
+                frames_with_violation += 1
+
+            frame_idx += 1
+            if max_frames > 0 and frame_idx >= max_frames:
+                break
+    finally:
+        # Always release camera & destroy windows so webcam light turns off cleanly
+        cap.release()
+        if writer is not None:
+            writer.release()
+        if show:
+            cv2.destroyAllWindows()
+            cv2.waitKey(1)
+
+    mem_end_kb = tracemalloc.get_traced_memory()[0] / 1024.0
+    tracemalloc.stop()
+
+    avg_e2e_fps = round(sum_e2e_fps / max(1, frame_idx), 2)
+    median_e2e_fps = round(float(np.median(recent_e2e_fps)), 2) if recent_e2e_fps else 0.0
+    avg_infer_ms = round(sum_infer_ms / max(1, frame_idx), 2)
+    model_only_fps = round(1000.0 / max(0.1, avg_infer_ms), 2) if avg_infer_ms > 0 else 0.0
 
     summary = {
         "source": str(source),
+        "input_type": "webcam" if is_webcam else "video_file",
+        "hardware": hw_desc,
         "device": device,
-        "model": str(model_path),
-        "conf_threshold": conf_thresh,
+        "model": Path(model_path).name,
+        "requested_resolution": f"{cam_width}x{cam_height}" if is_webcam else "native",
+        "actual_resolution": f"{actual_w}x{actual_h}",
         "imgsz": imgsz,
+        "conf_threshold": conf_thresh,
         "frames_processed": frame_idx,
-        "average_end_to_end_fps": avg_loop_fps,
-        "median_end_to_end_fps": median_loop_fps,
-        "pure_inference_fps": pure_infer_fps,
+        "headline_end_to_end_fps": avg_e2e_fps,
+        "median_end_to_end_fps": median_e2e_fps,
+        "model_only_inference_fps": model_only_fps,
         "average_inference_ms": avg_infer_ms,
         "total_helmet_detections": total_helmet_detections,
         "total_no_helmet_detections": total_no_helmet_detections,
         "frames_with_violation": frames_with_violation,
+        "memory_delta_kb": round(mem_end_kb - mem_start_kb, 2),
+        "clean_exit_camera_released": True,
         "saved_video": str(save_video) if save_video else None,
     }
 
@@ -258,6 +298,9 @@ def main():
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="Path to YOLOv8 .pt weights")
     parser.add_argument("--conf", type=float, default=0.35, help="Confidence threshold (e.g. 0.3, 0.5, 0.7)")
     parser.add_argument("--imgsz", type=int, default=640, help="Inference image size")
+    parser.add_argument("--device", type=str, default=None, help="Force device ('mps', 'cpu', '0')")
+    parser.add_argument("--cam-width", type=int, default=1280, help="Requested webcam width")
+    parser.add_argument("--cam-height", type=int, default=720, help="Requested webcam height")
     parser.add_argument("--show", action="store_true", help="Display live video window with boxes & FPS")
     parser.add_argument("--save-video", type=Path, default=None, help="Optional output MP4 path")
     parser.add_argument("--max-frames", type=int, default=0, help="Stop after N frames (0 = full stream)")
@@ -269,6 +312,9 @@ def main():
         model_path=args.model,
         conf_thresh=args.conf,
         imgsz=args.imgsz,
+        device_override=args.device,
+        cam_width=args.cam_width,
+        cam_height=args.cam_height,
         show=args.show,
         save_video=args.save_video,
         max_frames=args.max_frames,

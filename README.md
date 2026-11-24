@@ -17,6 +17,8 @@ SiteSentinel is an AI-powered safety monitor for construction sites. It uses a f
 - Shows live counts of violations and compliant workers
 - Runs on image upload, video upload and live webcam
 
+![SiteSentinel Real-Time Detection Demo](docs/realtime_demo.gif)
+
 ---
 
 ## Project Folder Structure
@@ -30,7 +32,7 @@ SiteSentinel/
 │   ├── checkpoint3_results.json             # 3-run validation mAP report
 │   ├── checkpoint3_audit.json               # 8-point Checkpoint 3 verification audit
 │   ├── checkpoint4_test_evaluation.json     # Held-out test set evaluation & failure analysis
-│   ├── checkpoint5_realtime_benchmark.json  # Real-time FPS, condition & threshold benchmark
+│   ├── checkpoint5_realtime_benchmark.json  # 8-point real-time FPS, 6-condition & stability report
 │   ├── README.md                            # Dataset folder documentation
 │   ├── train/                               # 3,500 images + labels (70%)
 │   ├── valid/                               # 1,000 images + labels (20%)
@@ -45,7 +47,7 @@ SiteSentinel/
 │   ├── train.py                             # CLI trainer (--mode scratch|baseline|final)
 │   ├── verify_checkpoint3.py                # 8-point Checkpoint 3 & inference verifier
 │   ├── evaluate_test.py                     # Checkpoint 4: Test set evaluation & failure analysis
-│   └── detect_realtime.py                   # Checkpoint 5: Real-time webcam & video detector with FPS HUD
+│   └── detect_realtime.py                   # Checkpoint 5: Real-time webcam & video detector with E2E FPS HUD
 ├── notebooks/                               # Google Colab notebooks
 │   ├── SiteSentinel_Colab_Setup.ipynb       # Checkpoint 2: T4 GPU setup & smoke test
 │   └── SiteSentinel_Colab_Training.ipynb    # Checkpoint 3: 3-run training & Drive export
@@ -53,25 +55,29 @@ SiteSentinel/
 │   ├── build_and_audit_dataset.py
 │   ├── explore_dataset.py
 │   ├── run_checkpoint3.py
-│   └── benchmark_realtime.py                # Checkpoint 5: 4-condition & 3-threshold FPS benchmark
+│   └── benchmark_realtime.py                # Checkpoint 5: 2-video, 6-condition, CPU/MPS & stability benchmark
 ├── docs/                                    # Documentation & evaluation plots
 │   ├── colab_setup.md
 │   ├── training_notes.md
 │   ├── evaluation_and_failure_analysis.md   # Full Checkpoint 4 evaluation & failure analysis
-│   ├── realtime_detection.md                # Full Checkpoint 5 real-time FPS & threshold report
+│   ├── realtime_detection.md                # Full Checkpoint 5 8-point real-time FPS report
+│   ├── realtime_demo.gif                    # Animated real-time detection demo GIF
 │   ├── confusion_matrix.png                 # Held-out test set confusion matrix
 │   ├── confusion_matrix_normalized.png      # Normalized test set confusion matrix
 │   ├── PR_curve.png                         # Held-out test set Precision-Recall curve
 │   ├── F1_curve.png                         # Held-out test set F1-Confidence curve
 │   ├── training_curves.png                  # Training loss & validation mAP curves
 │   ├── failure_analysis_grid_8.jpg          # 8 failure case studies (GT vs. Prediction)
-│   ├── realtime_conditions_grid.jpg         # 4-condition real-time HUD comparison
+│   ├── realtime_conditions_grid.jpg         # 6-condition real-time HUD comparison
 │   ├── realtime_threshold_comparison.jpg    # Confidence threshold comparison (0.3 vs 0.5 vs 0.7)
 │   └── failure_examples/                    # Individual failure_01.jpg .. failure_08.jpg
 ├── assets/                                  # Visual inspection grids, videos & training curves
 │   ├── sample_grid_20.jpg
 │   ├── sample_construction_video.mp4
 │   ├── sample_construction_video_annotated.mp4
+│   ├── sample_field_inspection_video.mp4
+│   ├── sample_field_inspection_video_annotated.mp4
+│   ├── realtime_demo.gif
 │   ├── checkpoint3_training_curves.png
 │   ├── checkpoint3_val_predictions_16.jpg
 │   ├── checkpoint3_external_predictions.jpg
@@ -136,8 +142,6 @@ Detailed training notes and the `args.yaml` reproducibility table are in [`docs/
 
 All three models were evaluated on the **held-out 500-image Test Set (`data/test`, `2,555` ground-truth boxes: `1,715` `helmet` + `840` `no_helmet`)** via [`src/evaluate_test.py`](src/evaluate_test.py) (full report in [`docs/evaluation_and_failure_analysis.md`](docs/evaluation_and_failure_analysis.md)).
 
-### 1. Test Set Comparison Table: Scratch vs. Baseline vs. Final (`data/test`: 500 Unseen Images)
-
 | Run | Model & Settings (`split=test`) | Pretrained | Epochs | Test Precision | Test Recall | Test F1 | Test `mAP@0.5` | Test `mAP@0.5:0.95` | `helmet` `AP@0.5` | `no_helmet` `AP@0.5` |
 | :--- | :--- | :---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | **Run 1 (Scratch)** | `yolov8n.yaml` (`imgsz=416, batch=32, AdamW`) | `False` | 10 | 1.15% | 42.82% | 2.24% | **6.84%** | 2.47% | 12.82% | 0.85% |
@@ -156,41 +160,40 @@ All three models were evaluated on the **held-out 500-image Test Set (`data/test
 
 ## Checkpoint 5: Real-Time Webcam & Video Detection
 
-Implemented in [`src/detect_realtime.py`](src/detect_realtime.py) and benchmarked in [`scripts/benchmark_realtime.py`](scripts/benchmark_realtime.py) (full report in [`docs/realtime_detection.md`](docs/realtime_detection.md) and [`data/checkpoint5_realtime_benchmark.json`](data/checkpoint5_realtime_benchmark.json)).
+Implemented in [`src/detect_realtime.py`](src/detect_realtime.py) and verified across two distinct video files, 6 hard site conditions, 3 confidence thresholds, GPU (`mps`) vs. CPU (`cpu`), and a 360-frame memory-leak test in [`scripts/benchmark_realtime.py`](scripts/benchmark_realtime.py) (full report in [`docs/realtime_detection.md`](docs/realtime_detection.md)).
 
-### Running Live Webcam or Video File Detection
+### 1. Honest FPS Table (End-to-End vs. Model-Only Across Hardware & Videos)
 
-```bash
-# Live webcam (hotkeys: '1' -> conf=0.3, '2' -> conf=0.5, '3' -> conf=0.7, 'q' -> quit)
-python3 src/detect_realtime.py --source 0 --conf 0.35 --show
+- **Headline End-to-End FPS (`E2E FPS`)** includes frame reading, preprocessing, GPU/CPU inference, NMS, OpenCV box + HUD drawing, and output writing.
 
-# Video file with annotated MP4 export
-python3 src/detect_realtime.py \
-  --source assets/sample_construction_video.mp4 \
-  --conf 0.35 \
-  --save-video assets/sample_construction_video_annotated.mp4
-```
+| Hardware | Model | Input Type & Source | Resolution | `imgsz` | Conf | **Headline End-to-End FPS** | Model-Only Inference FPS (`ms/frame`) |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **Apple M4 (`MPS` GPU)** | **`YOLOv8s` (`models/best.pt`)** | **Video 1 (`sample_construction_video.mp4` + MP4 write)** | `640 × 640` | `640` | `0.35` | **`25.42 FPS`** | `29.72 FPS` (`33.65 ms`) |
+| **Apple M4 (`MPS` GPU)** | **`YOLOv8s` (`models/best.pt`)** | **Video 2 (`sample_field_inspection_video.mp4` + MP4 write)** | `800 × 600` | `640` | `0.35` | **`29.26 FPS`** | `35.05 FPS` (`28.53 ms`) |
+| **Apple M4 (`MPS` GPU)** | **`YOLOv8s` (`models/best.pt`)** | **Live Stream / Video 1 (no disk MP4 write)** | `640 × 640` | `640` | `0.35` | **`28.82 FPS`** | `31.70 FPS` (`31.55 ms`) |
+| **Apple M4 (`MPS` GPU)** | `YOLOv8n` (`Baseline`) | Video 1 (no disk MP4 write) | `640 × 640` | `640` | `0.35` | **`52.87 FPS`** | `62.27 FPS` (`16.06 ms`) |
+| **Apple M4 (`CPU-Only`)** | `YOLOv8s` (`models/best.pt`) | Video 1 (CPU sanity check) | `640 × 640` | `640` | `0.35` | **`10.64 FPS`** | `10.75 FPS` (`93.06 ms`) |
+| **Apple M4 (`CPU-Only`)** | `YOLOv8n` (`Baseline`) | Video 1 (CPU sanity check) | `640 × 640` | `640` | `0.35` | **`23.44 FPS`** | `23.98 FPS` (`41.70 ms`) |
 
-### 1. Real-Time FPS & Four-Condition Stress Test (`640 × 640`, Apple M4 GPU `mps`)
+### 2. Six Hard Conditions Tested (`docs/realtime_conditions_grid.jpg`)
 
-- **Average End-to-End Video Loop FPS**: **`29.75 FPS`** (median `29.27 FPS`, including frame decode, inference, bounding-box & HUD overlay, and MP4 output).
-- **Pure Neural Inference Speed**: **`32.59 FPS`** (`30.68 ms/frame`).
+| # | Hard Condition | End-to-End FPS (`MPS`) | `helmet` / `no_helmet` Boxes | Result & Observation |
+| :---: | :--- | :---: | :---: | :--- |
+| **1** | **Low Light / Dim Room** (`luma 65–92`) | **`28.6 FPS`** | `5` / `0` | Detects helmets in dim indoor settings (`luma ≈ 92`), with lower confidence (`0.44–0.55`) in deep shadow. |
+| **2** | **Far Distance (Wide Shot)** | **`23.0 FPS`** | `19` / `8` | Detects workers `15–30 m` away (`no_helmet 0.51–0.78`); tiny heads (`< 10 px`) require `imgsz=960`. |
+| **3** | **Side Angle & Back of Head** | **`27.2 FPS`** | `7` / `0` | Accurately detects side-profile and rear-facing hard hats (`helmet 0.47–0.72`). |
+| **4** | **Several People at Once (Crowd)** | **`26.5 FPS`** | `21` / `5` | Tracks `6–12` workers simultaneously, separating `helmet` (`green`) from `no_helmet` (`red`). |
+| **5** | **Partly Hidden / Occluded Heads** | **`27.2 FPS`** | `21` / `0` | Detects partially occluded workers (`0.35–0.72` conf); misses occur only when `> 60%` of the head is hidden. |
+| **6** | **Cap, Hood or Bare Head (No Helmet)** | **`28.0 FPS`** | `9` / `4` | Correctly flags the bare-headed worker in the center as `no_helmet 0.43` (`red`) while detecting adjacent yellow hard hats as `helmet 0.78` and `0.36` (`green`). |
 
-| Condition Tested | Scenes (`30` frames each) | Average FPS | `helmet` Boxes | `no_helmet` Boxes | Key Observation |
-| :--- | :---: | :---: | :---: | :---: | :--- |
-| **1. Low Light / Dim Site** (`luma 65–92`) | 5 | **`32.3 FPS`** | 5 | 0 | Reliable detection in dim indoor facilities (`luma ≈ 92`); extreme darkness (`luma < 50`) benefits from lower threshold (`0.30–0.35`). |
-| **2. Far Distance / Wide Shot** | 5 | **`29.1 FPS`** | 19 | 8 | Detects medium-to-far workers (`15–30 m`); tiny heads (`< 10 px`) require higher resolution or closer camera framing. |
-| **3. Side Angles & Profiles** | 5 | **`31.7 FPS`** | 9 | 0 | Accurately detects side-profile helmets on workers bending, welding, or operating control panels. |
-| **4. Several People at Once (Crowd)** | 5 | **`33.8 FPS`** | 21 | 5 | Simultaneously tracks compliant (`green`) and non-compliant (`red`) workers in groups of `6–12` people at `> 30 FPS`. |
+![6 Hard Conditions Real-Time Verification Grid](docs/realtime_conditions_grid.jpg)
 
-![Real-Time Detection Across 4 Site Conditions](docs/realtime_conditions_grid.jpg)
+### 3. Confidence Threshold Comparison (`0.3` vs. `0.5` vs. `0.7`)
 
-### 2. Confidence Threshold Experiment (`0.3` vs. `0.5` vs. `0.7`)
-
-| Confidence Threshold (`--conf`) | Average Video FPS | Video `helmet` / `no_helmet` Boxes | True Positives (100 Test Imgs) | False Alarms — Total FP (`no_helmet` FP) | Missed Boxes — Total FN (`no_helmet` FN) | Precision | Recall | F1-Score | Summary |
+| Confidence Threshold (`--conf`) | End-to-End Video FPS | Video `helmet` / `no_helmet` Boxes | True Positives (100 Test Imgs) | False Alarms — Total FP (`no_helmet` FP) | Missed Boxes — Total FN (`no_helmet` FN) | Precision | Recall | F1-Score | Comparison with Checkpoint 4 F1 Curve |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`0.30`** | **`28.82 FPS`** | `313` / `73` | **343** (`79` `no_helmet`) | `28` (`7` `no_helmet`) | **136** (`57` `no_helmet`) | 92.45% | **71.61%** | **80.71%** | **Highest Recall & F1**, but allows `28` single-frame false alarms. |
+| **`0.30`** | **`28.82 FPS`** | `313` / `73` | **343** (`79` `no_helmet`) | `28` (`7` `no_helmet`) | **136** (`57` `no_helmet`) | 92.45% | **71.61%** | **80.71%** | Matches Checkpoint 4's F1 peak (`conf = 0.296`); highest violation recall (`79` caught). |
 | **`0.50`** | **`28.38 FPS`** | `196` / `50` | 262 (`53` `no_helmet`) | **`5` (`1` `no_helmet`)** | 217 (`83` `no_helmet`) | **98.13%** | 54.70% | 70.24% | **82% fewer false alarms (`28 → 5`)**, but misses more distant violations. |
-| **`0.70`** | **`27.04 FPS`** | `98` / `13` | 107 (`7` `no_helmet`) | **`1` (`0` `no_helmet`)** | 372 (`129` `no_helmet`) | **99.07%** | 22.34% | 36.46% | **Too strict**: misses `94.9%` of real `no_helmet` violations. |
+| **`0.70`** | **`27.04 FPS`** | `98` / `13` | 107 (`7` `no_helmet`) | **`1` (`0` `no_helmet`)** | 372 (`129` `no_helmet`) | **99.07%** | 22.34% | 36.46% | Too strict: misses `94.9%` (`129 / 136`) of real `no_helmet` violations. |
 
 ![Confidence Threshold Comparison: 0.3 vs 0.5 vs 0.7](docs/realtime_threshold_comparison.jpg)

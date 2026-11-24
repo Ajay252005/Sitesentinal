@@ -1,44 +1,201 @@
 {
-  "video_stream_run": {
-    "source": "/Users/ajayparmar/SiteSentinal/assets/sample_construction_video.mp4",
-    "device": "mps",
-    "model": "/Users/ajayparmar/SiteSentinal/models/best.pt",
-    "conf_threshold": 0.35,
-    "imgsz": 640,
-    "frames_processed": 120,
-    "average_end_to_end_fps": 29.75,
-    "median_end_to_end_fps": 29.27,
-    "pure_inference_fps": 32.59,
-    "average_inference_ms": 30.68,
-    "total_helmet_detections": 297,
-    "total_no_helmet_detections": 71,
-    "frames_with_violation": 12,
-    "saved_video": "/Users/ajayparmar/SiteSentinal/assets/sample_construction_video_annotated.mp4"
+  "headline_end_to_end_fps": 25.42,
+  "headline_model_only_fps": 29.72,
+  "headline_hardware": "Apple Silicon Mac (arm, MPS GPU)",
+  "two_video_runs": {
+    "video_1_construction_reel_640x640": {
+      "source": "/Users/ajayparmar/SiteSentinal/assets/sample_construction_video.mp4",
+      "input_type": "video_file",
+      "hardware": "Apple Silicon Mac (arm, MPS GPU)",
+      "device": "mps",
+      "model": "best.pt",
+      "requested_resolution": "native",
+      "actual_resolution": "640x640",
+      "imgsz": 640,
+      "conf_threshold": 0.35,
+      "frames_processed": 120,
+      "headline_end_to_end_fps": 25.42,
+      "median_end_to_end_fps": 25.42,
+      "model_only_inference_fps": 29.72,
+      "average_inference_ms": 33.65,
+      "total_helmet_detections": 291,
+      "total_no_helmet_detections": 71,
+      "frames_with_violation": 12,
+      "memory_delta_kb": 2467.35,
+      "clean_exit_camera_released": true,
+      "saved_video": "/Users/ajayparmar/SiteSentinal/assets/sample_construction_video_annotated.mp4"
+    },
+    "video_2_field_inspection_800x600": {
+      "source": "/Users/ajayparmar/SiteSentinal/assets/sample_field_inspection_video.mp4",
+      "input_type": "video_file",
+      "hardware": "Apple Silicon Mac (arm, MPS GPU)",
+      "device": "mps",
+      "model": "best.pt",
+      "requested_resolution": "native",
+      "actual_resolution": "800x600",
+      "imgsz": 640,
+      "conf_threshold": 0.35,
+      "frames_processed": 90,
+      "headline_end_to_end_fps": 29.26,
+      "median_end_to_end_fps": 29.65,
+      "model_only_inference_fps": 35.05,
+      "average_inference_ms": 28.53,
+      "total_helmet_detections": 295,
+      "total_no_helmet_detections": 36,
+      "frames_with_violation": 17,
+      "memory_delta_kb": 2831.96,
+      "clean_exit_camera_released": true,
+      "saved_video": "/Users/ajayparmar/SiteSentinal/assets/sample_field_inspection_video_annotated.mp4"
+    }
   },
-  "condition_tests": {
-    "Low Light / Dim Site": {
+  "hardware_and_model_fps_table": [
+    {
+      "source": "/Users/ajayparmar/SiteSentinal/assets/sample_construction_video.mp4",
+      "input_type": "video_file",
+      "hardware": "Apple Silicon Mac (arm, MPS GPU)",
+      "device": "mps",
+      "model": "best.pt",
+      "requested_resolution": "native",
+      "actual_resolution": "640x640",
+      "imgsz": 640,
+      "conf_threshold": 0.35,
+      "frames_processed": 120,
+      "headline_end_to_end_fps": 25.42,
+      "median_end_to_end_fps": 25.42,
+      "model_only_inference_fps": 29.72,
+      "average_inference_ms": 33.65,
+      "total_helmet_detections": 291,
+      "total_no_helmet_detections": 71,
+      "frames_with_violation": 12,
+      "memory_delta_kb": 2467.35,
+      "clean_exit_camera_released": true,
+      "saved_video": "/Users/ajayparmar/SiteSentinal/assets/sample_construction_video_annotated.mp4"
+    },
+    {
+      "source": "/Users/ajayparmar/SiteSentinal/assets/sample_field_inspection_video.mp4",
+      "input_type": "video_file",
+      "hardware": "Apple Silicon Mac (arm, MPS GPU)",
+      "device": "mps",
+      "model": "best.pt",
+      "requested_resolution": "native",
+      "actual_resolution": "800x600",
+      "imgsz": 640,
+      "conf_threshold": 0.35,
+      "frames_processed": 90,
+      "headline_end_to_end_fps": 29.26,
+      "median_end_to_end_fps": 29.65,
+      "model_only_inference_fps": 35.05,
+      "average_inference_ms": 28.53,
+      "total_helmet_detections": 295,
+      "total_no_helmet_detections": 36,
+      "frames_with_violation": 17,
+      "memory_delta_kb": 2831.96,
+      "clean_exit_camera_released": true,
+      "saved_video": "/Users/ajayparmar/SiteSentinal/assets/sample_field_inspection_video_annotated.mp4"
+    },
+    {
+      "source": "/Users/ajayparmar/SiteSentinal/assets/sample_construction_video.mp4",
+      "input_type": "video_file",
+      "hardware": "Apple Silicon Mac (arm, MPS GPU)",
+      "device": "mps",
+      "model": "best.pt",
+      "requested_resolution": "native",
+      "actual_resolution": "640x640",
+      "imgsz": 640,
+      "conf_threshold": 0.35,
+      "frames_processed": 60,
+      "headline_end_to_end_fps": 52.87,
+      "median_end_to_end_fps": 51.79,
+      "model_only_inference_fps": 62.27,
+      "average_inference_ms": 16.06,
+      "total_helmet_detections": 118,
+      "total_no_helmet_detections": 17,
+      "frames_with_violation": 6,
+      "memory_delta_kb": 2415.04,
+      "clean_exit_camera_released": true,
+      "saved_video": null
+    },
+    {
+      "source": "/Users/ajayparmar/SiteSentinal/assets/sample_construction_video.mp4",
+      "input_type": "video_file",
+      "hardware": "Mac CPU (arm, CPU-only)",
+      "device": "cpu",
+      "model": "best.pt",
+      "requested_resolution": "native",
+      "actual_resolution": "640x640",
+      "imgsz": 640,
+      "conf_threshold": 0.35,
+      "frames_processed": 30,
+      "headline_end_to_end_fps": 10.64,
+      "median_end_to_end_fps": 10.69,
+      "model_only_inference_fps": 10.75,
+      "average_inference_ms": 93.06,
+      "total_helmet_detections": 28,
+      "total_no_helmet_detections": 0,
+      "frames_with_violation": 0,
+      "memory_delta_kb": 2410.21,
+      "clean_exit_camera_released": true,
+      "saved_video": null
+    },
+    {
+      "source": "/Users/ajayparmar/SiteSentinal/assets/sample_construction_video.mp4",
+      "input_type": "video_file",
+      "hardware": "Mac CPU (arm, CPU-only)",
+      "device": "cpu",
+      "model": "best.pt",
+      "requested_resolution": "native",
+      "actual_resolution": "640x640",
+      "imgsz": 640,
+      "conf_threshold": 0.35,
+      "frames_processed": 30,
+      "headline_end_to_end_fps": 23.44,
+      "median_end_to_end_fps": 23.57,
+      "model_only_inference_fps": 23.98,
+      "average_inference_ms": 41.7,
+      "total_helmet_detections": 34,
+      "total_no_helmet_detections": 0,
+      "frames_with_violation": 0,
+      "memory_delta_kb": 2411.36,
+      "clean_exit_camera_released": true,
+      "saved_video": null
+    }
+  ],
+  "six_hard_conditions": {
+    "1. Low Light / Dim Room": {
       "scenes_tested": 5,
-      "avg_fps": 32.3,
+      "avg_end_to_end_fps": 28.6,
       "helmet_detections": 5,
       "no_helmet_detections": 0
     },
-    "Far Distance / Wide Shot": {
+    "2. Far Distance (Wide Shot)": {
       "scenes_tested": 5,
-      "avg_fps": 29.1,
+      "avg_end_to_end_fps": 23.0,
       "helmet_detections": 19,
       "no_helmet_detections": 8
     },
-    "Side Angles & Profiles": {
+    "3. Side Angle & Back of Head": {
       "scenes_tested": 5,
-      "avg_fps": 31.7,
-      "helmet_detections": 9,
+      "avg_end_to_end_fps": 27.2,
+      "helmet_detections": 7,
       "no_helmet_detections": 0
     },
-    "Several People at Once (Crowd)": {
+    "4. Several People at Once": {
       "scenes_tested": 5,
-      "avg_fps": 33.8,
+      "avg_end_to_end_fps": 26.5,
       "helmet_detections": 21,
       "no_helmet_detections": 5
+    },
+    "5. Partly Hidden / Occluded Heads": {
+      "scenes_tested": 5,
+      "avg_end_to_end_fps": 27.2,
+      "helmet_detections": 21,
+      "no_helmet_detections": 0
+    },
+    "6. Cap / Hood / Bare Head (No Helmet)": {
+      "scenes_tested": 5,
+      "avg_end_to_end_fps": 28.0,
+      "helmet_detections": 9,
+      "no_helmet_detections": 4
     }
   },
   "threshold_comparison": {
@@ -94,10 +251,27 @@
       "f1": 0.3646
     }
   },
-  "visual_artifacts": {
-    "input_video": "/Users/ajayparmar/SiteSentinal/assets/sample_construction_video.mp4",
-    "annotated_output_video": "/Users/ajayparmar/SiteSentinal/assets/sample_construction_video_annotated.mp4",
-    "conditions_grid": "/Users/ajayparmar/SiteSentinal/docs/realtime_conditions_grid.jpg",
-    "threshold_comparison_grid": "/Users/ajayparmar/SiteSentinal/docs/realtime_threshold_comparison.jpg"
+  "stability_and_bgr_parity": {
+    "bgr_vs_filepath_box_count_match": true,
+    "bgr_vs_filepath_max_conf_diff": 0.0,
+    "class_names_verified": {
+      "0": "helmet",
+      "1": "no_helmet"
+    },
+    "continuous_frames_tested": 360,
+    "memory_usage_kb_by_frame": {
+      "frame_60": 1210.83,
+      "frame_180": 1218.62,
+      "frame_360": 1259.44
+    },
+    "memory_drift_frame60_to_frame360_kb": 48.61,
+    "memory_leak_detected": false
+  },
+  "artifacts": {
+    "demo_gif": "docs/realtime_demo.gif",
+    "conditions_grid_6": "/Users/ajayparmar/SiteSentinal/docs/realtime_conditions_grid.jpg",
+    "threshold_comparison_grid": "docs/realtime_threshold_comparison.jpg",
+    "video_1_annotated": "/Users/ajayparmar/SiteSentinal/assets/sample_construction_video_annotated.mp4",
+    "video_2_annotated": "/Users/ajayparmar/SiteSentinal/assets/sample_field_inspection_video_annotated.mp4"
   }
 }
