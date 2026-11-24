@@ -1,0 +1,4 @@
+violation_id,timestamp_iso,source,frame_number,video_time_sec,no_helmet_count,helmet_count,max_no_helmet_conf,consecutive_frames,cooldown_frames,evidence_photo_path
+1,2026-11-24T16:44:59.477,violation_test_video.mp4,38,1.27,4,3,0.6071,8,35,logs/evidence/violation_01_20261124_164459_477_frame0038.jpg
+2,2026-11-24T16:45:01.670,violation_test_video.mp4,93,3.1,7,2,0.5701,8,35,logs/evidence/violation_02_20261124_164501_670_frame0093.jpg
+3,2026-11-24T16:45:03.284,violation_test_video.mp4,133,4.43,1,5,0.4588,8,35,logs/evidence/violation_03_20261124_164503_284_frame0133.jpg

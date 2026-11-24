@@ -1,0 +1,159 @@
+{
+  "ground_truth_video_segments": [
+    {
+      "segment": "Segment 1 (Frames 1-30)",
+      "description": "Compliant crew (all wearing helmets)",
+      "frames": [
+        1,
+        30
+      ],
+      "is_true_sustained_violation": false,
+      "expected_alerts": 0
+    },
+    {
+      "segment": "Segment 2 (Frames 31-55)",
+      "description": "Mixed crew (compliant + bare-headed workers for 25 consecutive frames)",
+      "frames": [
+        31,
+        55
+      ],
+      "is_true_sustained_violation": true,
+      "expected_alerts": 1,
+      "expected_trigger_frame": 38
+    },
+    {
+      "segment": "Segment 3 (Frames 56-85)",
+      "description": "Compliant crew with 2-frame transient no_helmet glitch at frames 68-69 (< 8 frames)",
+      "frames": [
+        56,
+        85
+      ],
+      "is_true_sustained_violation": false,
+      "expected_alerts": 0
+    },
+    {
+      "segment": "Segment 4 (Frames 86-115)",
+      "description": "Unprotected workers on site for 30 consecutive frames",
+      "frames": [
+        86,
+        115
+      ],
+      "is_true_sustained_violation": true,
+      "expected_alerts": 1,
+      "expected_trigger_frame": 93
+    },
+    {
+      "segment": "Segment 5 (Frames 116-150)",
+      "description": "10f compliant transition (116-125) followed by 25f mixed crew violation (126-150)",
+      "frames": [
+        116,
+        150
+      ],
+      "is_true_sustained_violation": true,
+      "expected_alerts": 1,
+      "expected_trigger_frame": 133
+    }
+  ],
+  "violation_monitor_run": {
+    "source": "/Users/ajayparmar/SiteSentinal/assets/violation_test_video.mp4",
+    "frames_processed": 150,
+    "confirm_frames_required": 8,
+    "cooldown_frames": 35,
+    "conf_threshold": 0.35,
+    "average_end_to_end_fps": 25.55,
+    "raw_frames_with_no_helmet": 82,
+    "confirmed_violations_count": 3,
+    "total_helmet_detections": 505,
+    "total_no_helmet_detections": 329,
+    "csv_log_path": "/Users/ajayparmar/SiteSentinal/logs/violations.csv",
+    "evidence_dir": "/Users/ajayparmar/SiteSentinal/logs/evidence",
+    "violation_events": [
+      {
+        "violation_id": 1,
+        "timestamp_iso": "2026-11-24T16:44:59.477",
+        "source": "violation_test_video.mp4",
+        "frame_number": 38,
+        "video_time_sec": 1.27,
+        "no_helmet_count": 4,
+        "helmet_count": 3,
+        "max_no_helmet_conf": 0.6071,
+        "consecutive_frames": 8,
+        "cooldown_frames": 35,
+        "evidence_photo_path": "logs/evidence/violation_01_20261124_164459_477_frame0038.jpg"
+      },
+      {
+        "violation_id": 2,
+        "timestamp_iso": "2026-11-24T16:45:01.670",
+        "source": "violation_test_video.mp4",
+        "frame_number": 93,
+        "video_time_sec": 3.1,
+        "no_helmet_count": 7,
+        "helmet_count": 2,
+        "max_no_helmet_conf": 0.5701,
+        "consecutive_frames": 8,
+        "cooldown_frames": 35,
+        "evidence_photo_path": "logs/evidence/violation_02_20261124_164501_670_frame0093.jpg"
+      },
+      {
+        "violation_id": 3,
+        "timestamp_iso": "2026-11-24T16:45:03.284",
+        "source": "violation_test_video.mp4",
+        "frame_number": 133,
+        "video_time_sec": 4.43,
+        "no_helmet_count": 1,
+        "helmet_count": 5,
+        "max_no_helmet_conf": 0.4588,
+        "consecutive_frames": 8,
+        "cooldown_frames": 35,
+        "evidence_photo_path": "logs/evidence/violation_03_20261124_164503_284_frame0133.jpg"
+      }
+    ],
+    "saved_video": "/Users/ajayparmar/SiteSentinal/assets/violation_test_video_annotated.mp4"
+  },
+  "video_150_false_alarm_analysis": {
+    "video_frames": 150,
+    "true_violation_events_in_video": 3,
+    "transient_2frame_glitch_in_segment_3_frames": [
+      68,
+      69
+    ],
+    "naive_1frame_no_cooldown": {
+      "total_alerts_fired": 82,
+      "false_alarms_on_segment3_transient_glitch": 2,
+      "duplicate_redundant_alerts_on_true_events": 77
+    },
+    "sitesentinel_8frame_with_cooldown": {
+      "total_alerts_fired": 3,
+      "correct_alerts": 3,
+      "wrong_false_alarms": 0,
+      "false_alarm_rate_pct": 0.0,
+      "alert_precision_pct": 100.0,
+      "event_recall_pct": 100.0
+    }
+  },
+  "test_100_frames_false_alarm_analysis": {
+    "total_frames_evaluated": 100,
+    "compliant_helmet_only_frames": 80,
+    "sustained_violation_frames": 20,
+    "true_sustained_violation_events": 2,
+    "naive_single_frame_alerting": {
+      "total_alerts_fired": 22,
+      "correct_violation_frame_alerts": 20,
+      "wrong_false_alarm_alerts": 2,
+      "false_alarm_rate_per_compliant_frame_pct": 2.5,
+      "false_discovery_rate_pct": 9.09
+    },
+    "sitesentinel_8frame_confirmation_with_cooldown": {
+      "confirm_frames": 8,
+      "cooldown_frames": 15,
+      "total_alerts_fired": 2,
+      "correct_alerts": 2,
+      "wrong_false_alarms": 0,
+      "false_alarm_rate_pct": 0.0,
+      "alert_precision_pct": 100.0,
+      "event_recall_pct": 100.0
+    }
+  },
+  "evidence_showcase_image": "/Users/ajayparmar/SiteSentinal/docs/violation_evidence_showcase.jpg",
+  "sample_csv_in_docs": "docs/violations_sample.csv"
+}
