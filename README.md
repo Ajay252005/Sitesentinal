@@ -35,7 +35,7 @@ SiteSentinel/
 │   ├── checkpoint4_test_evaluation.json     # Held-out test set evaluation & failure analysis
 │   ├── checkpoint5_realtime_benchmark.json  # 8-point real-time FPS, 6-condition & stability report
 │   ├── checkpoint6_violation_report.json    # 9-point violation logic & 5-video evaluation report
-│   ├── checkpoint7_webapp_report.json       # Automated verification of all 3 web app modes
+│   ├── checkpoint7_webapp_report.json       # 9-point web app verification report
 │   ├── README.md                            # Dataset folder documentation
 │   ├── train/                               # 3,500 images + labels (70%)
 │   ├── valid/                               # 1,000 images + labels (20%)
@@ -54,7 +54,7 @@ SiteSentinel/
 │   ├── violation_logic.py                   # Checkpoint 6: Standalone violation state machine & CSV/photo logger
 │   ├── violation_monitor.py                 # Checkpoint 6: Violation monitoring runner calling violation_logic.py
 │   ├── app.py                               # Checkpoint 7: 3-mode Gradio web app (Image, Video, Live Webcam)
-│   └── test_webapp.py                       # Checkpoint 7: Automated verification of all 3 web app modes
+│   └── test_webapp.py                       # Checkpoint 7: 9-point automated web app verification suite
 ├── notebooks/                               # Google Colab notebooks
 │   ├── SiteSentinel_Colab_Setup.ipynb       # Checkpoint 2: T4 GPU setup & smoke test
 │   └── SiteSentinel_Colab_Training.ipynb    # Checkpoint 3: 3-run training & Drive export
@@ -64,13 +64,16 @@ SiteSentinel/
 │   ├── run_checkpoint3.py
 │   ├── benchmark_realtime.py                # Checkpoint 5: 2-video, 6-condition, CPU/MPS & stability benchmark
 │   └── evaluate_violation_logic.py          # Checkpoint 6: 5-video test suite & threshold ablation evaluator
-├── docs/                                    # Documentation & evaluation plots
+├── docs/                                    # Documentation, screenshots & evaluation plots
 │   ├── colab_setup.md
 │   ├── training_notes.md
 │   ├── evaluation_and_failure_analysis.md   # Full Checkpoint 4 evaluation & failure analysis
 │   ├── realtime_detection.md                # Full Checkpoint 5 8-point real-time FPS report
 │   ├── violation_logic.md                   # Full Checkpoint 6 9-point violation logic & accuracy report
-│   ├── webapp_guide.md                      # Full Checkpoint 7 Gradio web application guide
+│   ├── webapp_guide.md                      # Full Checkpoint 7 9-point Gradio web application guide
+│   ├── webapp_image_mode.jpg                # Web App Screenshot: Mode 1 (Image Upload & Sidebar)
+│   ├── webapp_video_mode.jpg                # Web App Screenshot: Mode 2 (Video Upload & Violation Log)
+│   ├── webapp_video_run.gif                 # 20s Animated GIF of full video run in Web App
 │   ├── violations_sample.csv                # Append-only CSV log produced across the 5 test videos
 │   ├── violation_evidence_showcase.jpg      # 5 confirmed violation evidence snapshots
 │   ├── violation_evidence/                  # Individual timestamped violation evidence photos
@@ -182,19 +185,20 @@ Implemented in standalone module [`src/violation_logic.py`](src/violation_logic.
 
 ## Checkpoint 7: Gradio Web Application (Image Upload, Video Upload & Live Webcam)
 
-Implemented in [`src/app.py`](src/app.py) (and root entrypoint [`app.py`](app.py)) and verified locally via [`src/test_webapp.py`](src/test_webapp.py) (full guide in [`docs/webapp_guide.md`](docs/webapp_guide.md) and [`data/checkpoint7_webapp_report.json`](data/checkpoint7_webapp_report.json)).
+Implemented in [`src/app.py`](src/app.py) (and root entrypoint [`app.py`](app.py)) and verified across all 9 quality checks in [`src/test_webapp.py`](src/test_webapp.py) (full report in [`docs/webapp_guide.md`](docs/webapp_guide.md) and [`data/checkpoint7_webapp_report.json`](data/checkpoint7_webapp_report.json)).
 
 ### Run the Web App Locally
 
 ```bash
-python3 src/app.py
-# Or:
 python3 app.py --port 7860
+# Or:
+python3 src/app.py --port 7860
 ```
 
-### Three Modes & Sidebar Features
-- **Singleton Model Loader (`get_model()`)**: Loads `models/best.pt` **only once** at startup (`singleton_model_load_count == 1`).
-- **Mode 1 — Image Upload**: Upload a photo (or click a sample photo) to view green `helmet` and red `no_helmet` boxes, confidence scores, and compliance counts at **`31.3 FPS` (`31.9 ms`)**.
-- **Mode 2 — Video Upload**: Upload a video (or click one of the 5 labelled test videos) to run multi-frame consecutive violation detection across the video at **`26.8 FPS` End-to-End**, displaying the annotated video, violation count, saved evidence photos, and CSV log table.
-- **Mode 3 — Live Webcam**: Stream live frames from your webcam at **`28.5 FPS`** with real-time consecutive-frame alerting.
-- **Side Panel**: Displays live **FPS**, **Total Confirmed Violations**, **Compliant vs. No-Helmet count**, **Confidence Threshold slider (`0.10–0.90`)**, **Consecutive Frames & Cooldown sliders**, **Saved Violation Evidence Gallery**, and the **CSV Violation Log Table**.
+### Web App Screenshots & Full Video Run GIF
+
+| Mode 1: Image Upload & Sidebar Telemetry | Mode 2: Video Upload & Multi-Frame Violation Alerting |
+| :---: | :---: |
+| ![Web App Image Mode](docs/webapp_image_mode.jpg) | ![Web App Video Mode](docs/webapp_video_mode.jpg) |
+
+![Web App Full Video Run GIF](docs/webapp_video_run.gif)

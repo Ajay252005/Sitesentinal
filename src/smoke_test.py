@@ -20,7 +20,7 @@ import yaml
 from PIL import Image
 from ultralytics import YOLO
 
-ROOT = Path("/Users/ajayparmar/SiteSentinal")
+ROOT = Path(__file__).resolve().parent.parent
 DATA_YAML = ROOT / "data" / "data.yaml"
 RUNS_DIR = ROOT / "runs" / "smoke_check"
 
