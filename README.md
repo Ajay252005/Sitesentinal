@@ -25,6 +25,7 @@ SiteSentinel is an AI-powered safety monitor for construction sites. It uses a f
 
 ```text
 SiteSentinel/
+├── app.py                                   # Root entrypoint for Gradio Web App (Checkpoint 7)
 ├── data/                                    # Dataset config & splits (raw splits gitignored)
 │   ├── data.yaml                            # YOLOv8 config (0: helmet, 1: no_helmet)
 │   ├── dataset_stats.json                   # 10-point dataset verification report
@@ -34,6 +35,7 @@ SiteSentinel/
 │   ├── checkpoint4_test_evaluation.json     # Held-out test set evaluation & failure analysis
 │   ├── checkpoint5_realtime_benchmark.json  # 8-point real-time FPS, 6-condition & stability report
 │   ├── checkpoint6_violation_report.json    # 9-point violation logic & 5-video evaluation report
+│   ├── checkpoint7_webapp_report.json       # Automated verification of all 3 web app modes
 │   ├── README.md                            # Dataset folder documentation
 │   ├── train/                               # 3,500 images + labels (70%)
 │   ├── valid/                               # 1,000 images + labels (20%)
@@ -50,7 +52,9 @@ SiteSentinel/
 │   ├── evaluate_test.py                     # Checkpoint 4: Test set evaluation & failure analysis
 │   ├── detect_realtime.py                   # Checkpoint 5: Real-time webcam & video detector with E2E FPS HUD
 │   ├── violation_logic.py                   # Checkpoint 6: Standalone violation state machine & CSV/photo logger
-│   └── violation_monitor.py                 # Checkpoint 6: Violation monitoring runner calling violation_logic.py
+│   ├── violation_monitor.py                 # Checkpoint 6: Violation monitoring runner calling violation_logic.py
+│   ├── app.py                               # Checkpoint 7: 3-mode Gradio web app (Image, Video, Live Webcam)
+│   └── test_webapp.py                       # Checkpoint 7: Automated verification of all 3 web app modes
 ├── notebooks/                               # Google Colab notebooks
 │   ├── SiteSentinel_Colab_Setup.ipynb       # Checkpoint 2: T4 GPU setup & smoke test
 │   └── SiteSentinel_Colab_Training.ipynb    # Checkpoint 3: 3-run training & Drive export
@@ -66,6 +70,7 @@ SiteSentinel/
 │   ├── evaluation_and_failure_analysis.md   # Full Checkpoint 4 evaluation & failure analysis
 │   ├── realtime_detection.md                # Full Checkpoint 5 8-point real-time FPS report
 │   ├── violation_logic.md                   # Full Checkpoint 6 9-point violation logic & accuracy report
+│   ├── webapp_guide.md                      # Full Checkpoint 7 Gradio web application guide
 │   ├── violations_sample.csv                # Append-only CSV log produced across the 5 test videos
 │   ├── violation_evidence_showcase.jpg      # 5 confirmed violation evidence snapshots
 │   ├── violation_evidence/                  # Individual timestamped violation evidence photos
@@ -108,7 +113,7 @@ SiteSentinel/
 | Component | Version / Hardware |
 | :--- | :--- |
 | **Python / PyTorch** | Python `3.13.5` (Local) / `3.11+` (Colab) \| PyTorch `2.15.0` |
-| **Ultralytics / Roboflow** | Ultralytics YOLOv8 `8.4.218` \| Roboflow `1.7.3` |
+| **Ultralytics / Roboflow / Gradio** | Ultralytics YOLOv8 `8.4.218` \| Roboflow `1.7.3` \| Gradio `6.32.0` |
 | **Hardware Accelerators** | NVIDIA Tesla T4 (`cuda:0`, 15 GB VRAM in Colab) \| Apple M4 GPU (`mps`, 16 GB locally) |
 
 ---
@@ -164,18 +169,6 @@ Implemented in [`src/detect_realtime.py`](src/detect_realtime.py) and benchmarke
 
 Implemented in standalone module [`src/violation_logic.py`](src/violation_logic.py), called from [`src/violation_monitor.py`](src/violation_monitor.py), and evaluated across a **5-video labelled test suite (`100.0s` / `1.67 minutes` total)** in [`scripts/evaluate_violation_logic.py`](scripts/evaluate_violation_logic.py) (full 9-point report in [`docs/violation_logic.md`](docs/violation_logic.md)).
 
-### 1. Ground-Truth 5-Video Test Suite Results (`confirm_frames=8, cooldown_frames=45, conf=0.35`)
-
-| Video | Scenario (`20.0s` each, `100.0s` total) | Expected Violations | Actual Alerts & Timestamps | Status |
-| :---: | :--- | :---: | :--- | :---: |
-| **Video 1** | Everyone wearing a helmet (+ 1-frame flicker at `0:09.0`) | **`0`** | **`0` alerts** | `PASS` |
-| **Video 2** | Workers without helmets for a continuous 15s stretch (`0:03–0:18`) | **`1`** (at `~0:03.8`) | **`1` alert at `0:03.8`** (`Frame 38`, no repeated spam) | `PASS` |
-| **Video 3** | Takes helmet off (`0:02–0:08`), puts back on (`0:08–0:13`), takes off again (`0:13–0:19`) | **`2`** (at `~0:02.8`, `~0:13.8`) | **`2` alerts at `0:02.8` & `0:13.8`** (quiet while helmet is on) | `PASS` |
-| **Video 4** | Multi-person mixed crew across two intervals (`0:02–0:08` & `0:13–0:19`) | **`2`** (at `~0:02.8`, `~0:13.8`) | **`2` alerts at `0:02.8` & `0:13.8`** | `PASS` |
-| **Video 5** | Person without helmet walking past quickly (`6` frames = `0.6s` at `0:09.0`) | **`0`** (`6f < 8f`) | **`0` alerts** (brief walk-past filtered out) | `PASS` |
-
-### 2. Violation System Accuracy & Consecutive-Frame Threshold Trade-Off (`1` vs. `5` vs. `8` vs. `15` Frames)
-
 | Threshold (`confirm_frames`) | Window @ `30 FPS` (`10 FPS`) | Conf | True Alerts (`/ 5`) | Missed Violations | False Alarms | **Violation Recall** | **Violation Precision** | **False Alarms / Min** | Why Chosen / Trade-Off |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
 | **`1` frame** *(Naive)* | `0.03s` (`0.10s`) | `0.35` | `5` | `0` | `2` | `100.0%` | `71.43%` | `1.20 / min` | Triggers false alarms on 1-frame glare flickers (Video 1) and quick walk-pasts (Video 5). |
@@ -185,8 +178,23 @@ Implemented in standalone module [`src/violation_logic.py`](src/violation_logic.
 
 ![5 Confirmed Violation Evidence Photos Across the Test Suite](docs/violation_evidence_showcase.jpg)
 
-### 3. Edge Cases & Known System Limitations
-- **Caps, Hoods & Soft Hats**: Counted as `no_helmet` violations (`NO_HELMET`).
-- **Same-Person Overlapping `helmet` + `no_helmet` Boxes**: Automatically deduplicated via `deduplicate_same_person_boxes()` (`IoU >= 0.45`) in [`src/violation_logic.py`](src/violation_logic.py), keeping only the higher-confidence prediction.
-- **Partial Head Occlusion & Low Light**: Handled when `>= 40%` of the head is visible and `luma >= 65`; heavy occlusion (`> 60%`) or extreme darkness (`luma < 45`) can dip single-frame confidence below `0.35` and pause the streak.
-- **No Multi-Object Person Re-ID Tracking**: Because the system tracks frame-level violation episodes rather than persistent individual IDs (e.g., ByteTrack/BoT-SORT), a bare-headed worker who leaves the camera view for several seconds and re-enters after the cooldown window expires is logged as a new violation episode.
+---
+
+## Checkpoint 7: Gradio Web Application (Image Upload, Video Upload & Live Webcam)
+
+Implemented in [`src/app.py`](src/app.py) (and root entrypoint [`app.py`](app.py)) and verified locally via [`src/test_webapp.py`](src/test_webapp.py) (full guide in [`docs/webapp_guide.md`](docs/webapp_guide.md) and [`data/checkpoint7_webapp_report.json`](data/checkpoint7_webapp_report.json)).
+
+### Run the Web App Locally
+
+```bash
+python3 src/app.py
+# Or:
+python3 app.py --port 7860
+```
+
+### Three Modes & Sidebar Features
+- **Singleton Model Loader (`get_model()`)**: Loads `models/best.pt` **only once** at startup (`singleton_model_load_count == 1`).
+- **Mode 1 — Image Upload**: Upload a photo (or click a sample photo) to view green `helmet` and red `no_helmet` boxes, confidence scores, and compliance counts at **`31.3 FPS` (`31.9 ms`)**.
+- **Mode 2 — Video Upload**: Upload a video (or click one of the 5 labelled test videos) to run multi-frame consecutive violation detection across the video at **`26.8 FPS` End-to-End**, displaying the annotated video, violation count, saved evidence photos, and CSV log table.
+- **Mode 3 — Live Webcam**: Stream live frames from your webcam at **`28.5 FPS`** with real-time consecutive-frame alerting.
+- **Side Panel**: Displays live **FPS**, **Total Confirmed Violations**, **Compliant vs. No-Helmet count**, **Confidence Threshold slider (`0.10–0.90`)**, **Consecutive Frames & Cooldown sliders**, **Saved Violation Evidence Gallery**, and the **CSV Violation Log Table**.

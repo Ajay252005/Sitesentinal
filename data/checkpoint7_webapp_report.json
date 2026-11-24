@@ -1,0 +1,38 @@
+{
+  "status": "ALL_3_MODES_PASSED",
+  "singleton_model_load_count": 1,
+  "mode1_image_upload": {
+    "passed": true,
+    "fps": "31.3 FPS (31.9 ms)",
+    "compliance_summary": "4 compliant / 2 no-helmet",
+    "output_shape": [
+      416,
+      416,
+      3
+    ]
+  },
+  "mode2_video_upload": {
+    "passed": true,
+    "input_video": "video4_multi_person_mixed.mp4",
+    "output_video": "/var/folders/9h/rwy__y_s653cyn0gv6nlbj500000gn/T/sitesentinel_video_4eyd8g76/annotated_output.mp4",
+    "fps": "26.8 FPS (Video E2E)",
+    "violations_confirmed": 2,
+    "compliance_summary": "Peak 7 / Avg 3.3 per frame"
+  },
+  "mode3_live_webcam_stream": {
+    "passed": true,
+    "frames_streamed": 10,
+    "fps": "28.5 FPS (38.0 ms)",
+    "violation_confirmed_on_frame_8": true
+  },
+  "sidebar_components_verified": [
+    "Live / Average Speed (FPS)",
+    "Total Confirmed Violations",
+    "Workers Wearing Helmets (Compliant vs. No-Helmet)",
+    "Confidence Threshold Slider (0.10 - 0.90)",
+    "Consecutive Frames Slider (1 - 20)",
+    "Cooldown Frames Slider (10 - 90)",
+    "Saved Violation Evidence Photos Gallery",
+    "Append-Only CSV Violation Log Table"
+  ]
+}
