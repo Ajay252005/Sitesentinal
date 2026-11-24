@@ -33,7 +33,7 @@ SiteSentinel/
 │   ├── checkpoint3_audit.json               # 8-point Checkpoint 3 verification audit
 │   ├── checkpoint4_test_evaluation.json     # Held-out test set evaluation & failure analysis
 │   ├── checkpoint5_realtime_benchmark.json  # 8-point real-time FPS, 6-condition & stability report
-│   ├── checkpoint6_violation_report.json    # Multi-frame violation & false-alarm rate report
+│   ├── checkpoint6_violation_report.json    # 9-point violation logic & 5-video evaluation report
 │   ├── README.md                            # Dataset folder documentation
 │   ├── train/                               # 3,500 images + labels (70%)
 │   ├── valid/                               # 1,000 images + labels (20%)
@@ -49,7 +49,8 @@ SiteSentinel/
 │   ├── verify_checkpoint3.py                # 8-point Checkpoint 3 & inference verifier
 │   ├── evaluate_test.py                     # Checkpoint 4: Test set evaluation & failure analysis
 │   ├── detect_realtime.py                   # Checkpoint 5: Real-time webcam & video detector with E2E FPS HUD
-│   └── violation_monitor.py                 # Checkpoint 6: Multi-frame violation confirmation, photo & CSV logger
+│   ├── violation_logic.py                   # Checkpoint 6: Standalone violation state machine & CSV/photo logger
+│   └── violation_monitor.py                 # Checkpoint 6: Violation monitoring runner calling violation_logic.py
 ├── notebooks/                               # Google Colab notebooks
 │   ├── SiteSentinel_Colab_Setup.ipynb       # Checkpoint 2: T4 GPU setup & smoke test
 │   └── SiteSentinel_Colab_Training.ipynb    # Checkpoint 3: 3-run training & Drive export
@@ -58,15 +59,15 @@ SiteSentinel/
 │   ├── explore_dataset.py
 │   ├── run_checkpoint3.py
 │   ├── benchmark_realtime.py                # Checkpoint 5: 2-video, 6-condition, CPU/MPS & stability benchmark
-│   └── evaluate_violation_logic.py          # Checkpoint 6: Mixed test video & false-alarm evaluator
+│   └── evaluate_violation_logic.py          # Checkpoint 6: 5-video test suite & threshold ablation evaluator
 ├── docs/                                    # Documentation & evaluation plots
 │   ├── colab_setup.md
 │   ├── training_notes.md
 │   ├── evaluation_and_failure_analysis.md   # Full Checkpoint 4 evaluation & failure analysis
 │   ├── realtime_detection.md                # Full Checkpoint 5 8-point real-time FPS report
-│   ├── violation_logic.md                   # Full Checkpoint 6 violation logic & false-alarm report
-│   ├── violations_sample.csv                # Sample CSV log produced by violation_monitor.py
-│   ├── violation_evidence_showcase.jpg      # 3 confirmed violation evidence snapshots
+│   ├── violation_logic.md                   # Full Checkpoint 6 9-point violation logic & accuracy report
+│   ├── violations_sample.csv                # Append-only CSV log produced across the 5 test videos
+│   ├── violation_evidence_showcase.jpg      # 5 confirmed violation evidence snapshots
 │   ├── violation_evidence/                  # Individual timestamped violation evidence photos
 │   ├── realtime_demo.gif                    # Animated real-time detection demo GIF
 │   ├── confusion_matrix.png                 # Held-out test set confusion matrix
@@ -80,7 +81,7 @@ SiteSentinel/
 │   └── failure_examples/                    # Individual failure_01.jpg .. failure_08.jpg
 ├── assets/                                  # Visual inspection grids, videos & training curves
 ├── .env.example                             # Template for ROBOFLOW_API_KEY
-├── .gitignore                               # Protects .env, API keys, runs/, logs/, and raw splits
+├── .gitignore                               # Protects .env, API keys, runs/, logs/, violations/, and raw splits
 ├── requirements.txt                         # Python dependencies
 └── README.md
 ```
@@ -159,26 +160,33 @@ Implemented in [`src/detect_realtime.py`](src/detect_realtime.py) and benchmarke
 
 ---
 
-## Checkpoint 6: Multi-Frame Violation Logic, Evidence Snapshots & CSV Logging
+## Checkpoint 6: Multi-Frame Violation Logic, Evidence Snapshots & System Evaluation
 
-Implemented in [`src/violation_monitor.py`](src/violation_monitor.py) and evaluated in [`scripts/evaluate_violation_logic.py`](scripts/evaluate_violation_logic.py) (full report in [`docs/violation_logic.md`](docs/violation_logic.md) and [`data/checkpoint6_violation_report.json`](data/checkpoint6_violation_report.json)).
+Implemented in standalone module [`src/violation_logic.py`](src/violation_logic.py), called from [`src/violation_monitor.py`](src/violation_monitor.py), and evaluated across a **5-video labelled test suite (`100.0s` / `1.67 minutes` total)** in [`scripts/evaluate_violation_logic.py`](scripts/evaluate_violation_logic.py) (full 9-point report in [`docs/violation_logic.md`](docs/violation_logic.md)).
 
-### How It Works
-- **Consecutive-Frame Confirmation (`--confirm-frames 8`)**: A violation is only triggered when at least one worker is detected with `no_helmet` for **8 consecutive frames**, eliminating transient 1–2 frame false alarms.
-- **Cooldown Suppression (`--cooldown-frames 35`)**: After an alert triggers, a 35-frame cooldown prevents duplicate alert spam for the same ongoing violation.
-- **Three Actions on Confirmation**:
-  1. **Red On-Screen Warning Banner & Crimson Frame Border**
-  2. **Timestamped Evidence Photo** saved to `logs/evidence/violation_<id>_<timestamp>_frame<NNNN>.jpg` (sample showcase in [`docs/violation_evidence_showcase.jpg`](docs/violation_evidence_showcase.jpg))
-  3. **CSV Log Entry** appended to `logs/violations.csv` (sample in [`docs/violations_sample.csv`](docs/violations_sample.csv))
-- **Live Counters**: Displays `Wearing Helmet`, `No Helmet`, `Total Violations`, `Streak (k/8f)`, `Cooldown`, and `FPS` live on screen.
+### 1. Ground-Truth 5-Video Test Suite Results (`confirm_frames=8, cooldown_frames=45, conf=0.35`)
 
-![3 Confirmed Violation Evidence Snapshots](docs/violation_evidence_showcase.jpg)
+| Video | Scenario (`20.0s` each, `100.0s` total) | Expected Violations | Actual Alerts & Timestamps | Status |
+| :---: | :--- | :---: | :--- | :---: |
+| **Video 1** | Everyone wearing a helmet (+ 1-frame flicker at `0:09.0`) | **`0`** | **`0` alerts** | `PASS` |
+| **Video 2** | Workers without helmets for a continuous 15s stretch (`0:03–0:18`) | **`1`** (at `~0:03.8`) | **`1` alert at `0:03.8`** (`Frame 38`, no repeated spam) | `PASS` |
+| **Video 3** | Takes helmet off (`0:02–0:08`), puts back on (`0:08–0:13`), takes off again (`0:13–0:19`) | **`2`** (at `~0:02.8`, `~0:13.8`) | **`2` alerts at `0:02.8` & `0:13.8`** (quiet while helmet is on) | `PASS` |
+| **Video 4** | Multi-person mixed crew across two intervals (`0:02–0:08` & `0:13–0:19`) | **`2`** (at `~0:02.8`, `~0:13.8`) | **`2` alerts at `0:02.8` & `0:13.8`** | `PASS` |
+| **Video 5** | Person without helmet walking past quickly (`6` frames = `0.6s` at `0:09.0`) | **`0`** (`6f < 8f`) | **`0` alerts** (brief walk-past filtered out) | `PASS` |
 
-### False Alarm Rate Measurement (100-Frame Test Stream & 150-Frame Mixed Test Video)
+### 2. Violation System Accuracy & Consecutive-Frame Threshold Trade-Off (`1` vs. `5` vs. `8` vs. `15` Frames)
 
-| Benchmark | Alerting Mode | Total Alerts Fired | Correct Alerts | Wrong Alerts (False Alarms) | Duplicate Spam Alerts | **False Alarm Rate (`Wrong / Total`)** | **Alert Precision** | **Event Recall** |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **100-Frame Test Stream** (`80` compliant + `20` violation frames) | Naive 1-Frame (`confirm=1, cooldown=0`) | `22` | `20` (frames) | **`2`** (`2.5%`/frame) | `18` | **`9.09%`** | `90.91%` | `100.0%` |
-| **100-Frame Test Stream** (`80` compliant + `20` violation frames) | **SiteSentinel (`confirm=8, cooldown=15`)** | **`2`** | **`2` (events)** | **`0`** | **`0`** | **`0.00%`** | **`100.00%`** | **`100.0%` (`2/2`)** |
-| **150-Frame Mixed Video** (`3` true events + `2f` transient glitch) | Naive 1-Frame (`confirm=1, cooldown=0`) | `82` | `3` (events) | **`2`** (on 2f glitch) | `77` | **`2.44%`** (+ `93.9%` spam) | `3.66%` | `100.0%` |
-| **150-Frame Mixed Video** (`3` true events + `2f` transient glitch) | **SiteSentinel (`confirm=8, cooldown=35`)** | **`3`** | **`3` (events)** | **`0`** | **`0`** | **`0.00%`** | **`100.00%`** | **`100.0%` (`3/3`)** |
+| Threshold (`confirm_frames`) | Window @ `30 FPS` (`10 FPS`) | Conf | True Alerts (`/ 5`) | Missed Violations | False Alarms | **Violation Recall** | **Violation Precision** | **False Alarms / Min** | Why Chosen / Trade-Off |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`1` frame** *(Naive)* | `0.03s` (`0.10s`) | `0.35` | `5` | `0` | `2` | `100.0%` | `71.43%` | `1.20 / min` | Triggers false alarms on 1-frame glare flickers (Video 1) and quick walk-pasts (Video 5). |
+| **`5` frames** | `0.17s` (`0.50s`) | `0.35` | `5` | `0` | `1` | `100.0%` | `83.33%` | `0.60 / min` | Suppresses 1-frame flicker, but still false-alarms on the 6-frame quick walk-past (Video 5). |
+| **`8` frames (Selected)** | **`0.27s` (`0.80s`)** | **`0.35`** | **`5`** | **`0`** | **`0`** | **`100.0%`** | **`100.0%`** | **`0.00 / min`** | **Selected Default**: sub-second reaction (`0.27s` @ `30 FPS`), `100%` recall (`5/5`), `0` false alarms. |
+| **`15` frames** | `0.50s` (`1.50s`) | `0.35` | `5` | `0` | `0` | `100.0%` | `100.0%` | `0.00 / min` | Clean, but nearly doubles reaction latency (`1.50s` @ `10 FPS`) and risks occlusion drop-outs. |
+
+![5 Confirmed Violation Evidence Photos Across the Test Suite](docs/violation_evidence_showcase.jpg)
+
+### 3. Edge Cases & Known System Limitations
+- **Caps, Hoods & Soft Hats**: Counted as `no_helmet` violations (`NO_HELMET`).
+- **Same-Person Overlapping `helmet` + `no_helmet` Boxes**: Automatically deduplicated via `deduplicate_same_person_boxes()` (`IoU >= 0.45`) in [`src/violation_logic.py`](src/violation_logic.py), keeping only the higher-confidence prediction.
+- **Partial Head Occlusion & Low Light**: Handled when `>= 40%` of the head is visible and `luma >= 65`; heavy occlusion (`> 60%`) or extreme darkness (`luma < 45`) can dip single-frame confidence below `0.35` and pause the streak.
+- **No Multi-Object Person Re-ID Tracking**: Because the system tracks frame-level violation episodes rather than persistent individual IDs (e.g., ByteTrack/BoT-SORT), a bare-headed worker who leaves the camera view for several seconds and re-enters after the cooldown window expires is logged as a new violation episode.
