@@ -1,0 +1,58 @@
+{
+  "status": "PASS",
+  "device_used": "mps (Apple Silicon GPU)",
+  "model": "yolov8n.pt",
+  "epochs": 1,
+  "nc": 2,
+  "names": {
+    "0": "helmet",
+    "1": "no_helmet"
+  },
+  "sample_images_verified": [
+    {
+      "split": "train",
+      "file": "001883_jpg.rf.6550218e317e7224e1a8567ea1b22147.jpg",
+      "size": [
+        416,
+        416
+      ],
+      "mode": "RGB",
+      "corrupted": false
+    },
+    {
+      "split": "valid",
+      "file": "006427_jpg.rf.0d2026970a00e061befffa72b743c028.jpg",
+      "size": [
+        416,
+        416
+      ],
+      "mode": "RGB",
+      "corrupted": false
+    },
+    {
+      "split": "test",
+      "file": "002547_jpg.rf.1b804a8d25c9d86d1b3dda4d0f7ea5e4.jpg",
+      "size": [
+        416,
+        415
+      ],
+      "mode": "RGB",
+      "corrupted": false
+    }
+  ],
+  "artifacts_created": {
+    "best_pt_exists": true,
+    "best_pt_size_mb": 6.17,
+    "last_pt_exists": true,
+    "results_csv_exists": true,
+    "results_png_exists": true,
+    "persistent_copy_verified": true
+  },
+  "validation_metrics_1_epoch": {
+    "mAP50": 0.0022,
+    "mAP50_95": 0.0006,
+    "precision": 0.0053,
+    "recall": 0.0603
+  },
+  "cleaned_up_after_test": true
+}

@@ -1,0 +1,15 @@
+# SiteSentinel — YOLOv8 Dataset Configuration
+# Dataset: Hard Hat Workers (Roboflow Universe / Kaggle YOLOv8 Object Detection)
+# Roboflow Universe: https://universe.roboflow.com/joseph-nelson/hard-hat-workers
+# Kaggle Mirror: https://www.kaggle.com/datasets/mustafatayyipbayram/ppe-detection
+# License: CC BY 4.0 / Public Domain
+
+path: /Users/ajayparmar/SiteSentinal/data
+train: train/images
+val: valid/images
+test: test/images
+
+nc: 2
+names:
+  0: helmet
+  1: no_helmet

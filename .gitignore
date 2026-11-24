@@ -1,0 +1,40 @@
+# Environment variables & API keys (NEVER commit Roboflow / Kaggle keys)
+.env
+.env.*
+!.env.example
+*api_key*
+*credentials*.json
+kaggle.json
+
+# Raw dataset splits & Ultralytics label caches (keep data/data.yaml, data/dataset_stats.json, data/README.md tracked)
+data/train/
+data/valid/
+data/test/
+*.cache
+dataset
+dataset_raw/
+*.zip
+*.tar.gz
+
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Model checkpoints & training outputs (keep models/README.md tracked)
+runs/
+*.pt
+!models/README.md
+
+# Logs & runtime evidence outputs
+logs/
+violations/
+evidence/
+
+# OS / IDE files
+.DS_Store
+.idea/
+.vscode/
