@@ -1,0 +1,89 @@
+{
+  "runs": {
+    "run1_scratch_yolov8n": {
+      "title": "Run 1: YOLOv8n From Scratch (10 Epochs, pretrained=False)",
+      "model": "yolov8n.yaml",
+      "epochs": 10,
+      "pretrained": false,
+      "overall": {
+        "precision": 0.0121,
+        "recall": 0.4466,
+        "mAP50": 0.0719,
+        "mAP50_95": 0.0275
+      },
+      "per_class": {
+        "helmet": {
+          "precision": 0.0126,
+          "recall": 0.4905,
+          "mAP50": 0.1296,
+          "mAP50_95": 0.0499
+        },
+        "no_helmet": {
+          "precision": 0.0116,
+          "recall": 0.4026,
+          "mAP50": 0.0142,
+          "mAP50_95": 0.005
+        }
+      }
+    },
+    "run2_baseline_yolov8n": {
+      "title": "Run 2: YOLOv8n Pretrained Baseline (10 Epochs, pretrained=True)",
+      "model": "yolov8n.pt",
+      "epochs": 10,
+      "pretrained": true,
+      "overall": {
+        "precision": 0.7357,
+        "recall": 0.5663,
+        "mAP50": 0.6517,
+        "mAP50_95": 0.2918
+      },
+      "per_class": {
+        "helmet": {
+          "precision": 0.5782,
+          "recall": 0.6568,
+          "mAP50": 0.6535,
+          "mAP50_95": 0.2278
+        },
+        "no_helmet": {
+          "precision": 0.8932,
+          "recall": 0.4758,
+          "mAP50": 0.6499,
+          "mAP50_95": 0.3558
+        }
+      }
+    },
+    "run3_final_yolov8s": {
+      "title": "Run 3: YOLOv8s Final Model (60 Epochs, Cosine LR + Tuned Augmentation)",
+      "model": "yolov8s.pt",
+      "epochs": 60,
+      "pretrained": true,
+      "overall": {
+        "precision": 0.885,
+        "recall": 0.7673,
+        "mAP50": 0.8592,
+        "mAP50_95": 0.4727
+      },
+      "per_class": {
+        "helmet": {
+          "precision": 0.9138,
+          "recall": 0.7569,
+          "mAP50": 0.8634,
+          "mAP50_95": 0.4681
+        },
+        "no_helmet": {
+          "precision": 0.8562,
+          "recall": 0.7777,
+          "mAP50": 0.855,
+          "mAP50_95": 0.4772
+        }
+      }
+    }
+  },
+  "final_model_path": "/Users/ajayparmar/SiteSentinal/models/best.pt",
+  "final_model_size_mb": 64.06,
+  "comparison_chart": "/Users/ajayparmar/SiteSentinal/assets/checkpoint3_training_curves.png",
+  "overfitting_check": {
+    "status": "NO_OVERFITTING",
+    "notes": "Validation box_loss and cls_loss decrease monotonically alongside training loss across 60 epochs using cosine learning rate scheduling (cos_lr=True), early stopping patience=15, mosaic=1.0 (disabled for final 10 epochs via close_mosaic=10), and HSV/flip augmentations."
+  }
+}

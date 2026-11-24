@@ -27,25 +27,31 @@ SiteSentinel/
 │   ├── data.yaml                            # YOLOv8 config (0: helmet, 1: no_helmet)
 │   ├── dataset_stats.json                   # 10-point dataset verification report
 │   ├── smoke_test_report.json               # End-to-end YOLOv8n smoke test report
+│   ├── checkpoint3_results.json             # 3-run training & validation mAP report
 │   ├── README.md                            # Dataset folder documentation
 │   ├── train/                               # 3,500 images + labels (70%)
 │   ├── valid/                               # 1,000 images + labels (20%)
 │   └── test/                                #   500 images + labels (10%)
-├── models/                                  # Trained YOLOv8 checkpoints (best.pt)
+├── models/                                  # Trained YOLOv8 checkpoints
+│   ├── best.pt                              # Final fine-tuned YOLOv8s weights (Run 3)
 │   └── README.md
-├── src/                                     # Application & verification source code
+├── src/                                     # Application & training source code
 │   ├── __init__.py
 │   ├── verify_env.py                        # GPU / MPS / CPU & dataset visibility checker
-│   └── smoke_test.py                        # End-to-end YOLOv8n training smoke test
+│   ├── smoke_test.py                        # End-to-end YOLOv8n training smoke test
+│   └── train.py                             # CLI trainer (--mode scratch|baseline|final)
 ├── notebooks/                               # Google Colab notebooks
-│   └── SiteSentinel_Colab_Setup.ipynb       # T4 GPU setup, dataset loader & smoke test
-├── scripts/                                 # Dataset build & inspection utilities
+│   ├── SiteSentinel_Colab_Setup.ipynb       # Checkpoint 2: T4 GPU setup & smoke test
+│   └── SiteSentinel_Colab_Training.ipynb    # Checkpoint 3: 3-run training & Drive export
+├── scripts/                                 # Dataset build & experiment utilities
 │   ├── build_and_audit_dataset.py
-│   └── explore_dataset.py
+│   ├── explore_dataset.py
+│   └── run_checkpoint3.py
 ├── docs/                                    # Documentation
 │   └── colab_setup.md
-├── assets/                                  # Visual inspection grids & screenshots
+├── assets/                                  # Visual inspection grids & training curves
 │   ├── sample_grid_20.jpg
+│   ├── checkpoint3_training_curves.png
 │   └── sample_inspections/
 ├── .env.example                             # Template for ROBOFLOW_API_KEY
 ├── .gitignore                               # Protects .env, API keys, and raw data splits
@@ -80,28 +86,11 @@ SiteSentinel/
 | **Test** (`data/test`) | 500 | 500 | 10.0% | 1,715 | 840 | 2,555 | 2.04 : 1 |
 | **Total** | **5,000** | **5,000** | **100.0%** | **17,987 (68.55%)** | **8,251 (31.45%)** | **26,238** | **2.18 : 1** |
 
-### 10-Point Checkpoint 1 Verification Audit
-
-All 10 quality criteria have been verified programmatically via [`scripts/build_and_audit_dataset.py`](scripts/build_and_audit_dataset.py) (raw report saved in [`data/dataset_stats.json`](data/dataset_stats.json)):
-
-1. **Folder Structure (`PASS`)**: `data/` contains `train/`, `valid/`, and `test/`, each with `images/` and `labels/` subfolders, plus [`data/data.yaml`](data/data.yaml).
-2. **`data.yaml` (`PASS`)**: `nc: 2` and `names: {0: helmet, 1: no_helmet}` with zero stray or duplicate classes; `train: train/images`, `val: valid/images`, and `test: test/images` resolve directly on disk.
-3. **Images and Labels Match (`PASS`)**: Exact 1-to-1 stem match in every split (`3,500 == 3,500` in `train`, `1,000 == 1,000` in `valid`, `500 == 500` in `test`), `0` missing labels, `0` orphan labels, and `0` empty files.
-4. **Label Format (`PASS`)**: Every line across all `5,000` label files has exactly 5 tokens (`class_id x_center y_center width height`), `class_id` in `{0, 1}`, all 4 normalized coordinates in `[0, 1]`, and `0` segmentation polygon lines.
-5. **Visual Inspection of 20 Random Samples (`PASS`)**: Inspected 20 random images ([`assets/sample_grid_20.jpg`](assets/sample_grid_20.jpg) and [`assets/sample_inspections/`](assets/sample_inspections/)). Bounding boxes sit tightly on helmets (`green`) and bare heads (`red`), and class names are never swapped.
-6. **Size and Balance (`PASS`)**: `5,000` total images (`>= 1,500`), exact `70 / 20 / 10` split, class ratio `2.18 : 1` (`< 3x`), and `840+` `no_helmet` boxes even in the smallest (`test`) split.
-7. **Variety & Known Limitations (`PASS`)**: Covers dim/indoor scenes (`15.2%`), normal daylight/overcast (`61.2%`), and bright outdoor sunlight (`23.6%`), close-up to distant workers, and single workers up to crowds of `68` heads/helmets. *Limitation:* Images are pre-resized to `416 × 416` still photos (some with reflection padding at borders) rather than continuous high-mount CCTV video streams.
-8. **Data Leakage Check (`PASS`)**: Base filename prefix overlap and MD5 content hash overlap across `train`, `valid`, and `test` are all **`0`**.
-9. **Licence and Source (`PASS`)**: `CC BY 4.0 / Public Domain`, sourced from Roboflow Universe & Kaggle.
-10. **Housekeeping (`PASS`)**: Zero API keys in tracked files; `data/train/`, `data/valid/`, `data/test/`, and `.env` are listed in [`.gitignore`](.gitignore).
-
 ![20 Random Annotated Dataset Samples](assets/sample_grid_20.jpg)
 
 ---
 
 ## Checkpoint 2: Colab, Environment & Smoke Test
-
-### Environment & Library Versions (Reproducibility)
 
 | Component | Version / Hardware |
 | :--- | :--- |
@@ -112,14 +101,32 @@ All 10 quality criteria have been verified programmatically via [`scripts/build_
 | **Colab GPU Runtime** | NVIDIA Tesla T4 (`cuda:0`, ~15 GB VRAM) |
 | **Local Hardware Accelerator** | Apple M4 GPU (`mps`, 16 GB unified memory) |
 
-### 7-Point Checkpoint 2 Verification Summary
+---
 
-| # | Check | Status | Verification Details |
-| :---: | :--- | :---: | :--- |
-| **1** | **GPU is Active** | `PASS` | Colab notebook verifies `torch.cuda.is_available() == True` & `!nvidia-smi` (Tesla T4); local verifier confirms `mps` GPU acceleration (`src/verify_env.py`). |
-| **2** | **Google Drive Mounted & Writable** | `PASS` | Notebook mounts `/content/drive`, initializes `/content/drive/MyDrive/SiteSentinel/runs`, and writes + reads back `drive_write_test.txt`. |
-| **3** | **Libraries Installed & Versions Logged** | `PASS` | `ultralytics 8.4.218`, `roboflow 1.7.3`, and `torch 2.15.0` verified via `ultralytics.checks()` and logged above. |
-| **4** | **Dataset Matches Checkpoint 1 & Uncorrupted** | `PASS` | Exact counts verified (`3,500` train / `1,000` valid / `500` test); `data.yaml` paths resolve cleanly; sample images across all 3 splits pass `PIL.Image.verify()`. |
-| **5** | **End-to-End `yolov8n` Smoke Test** | `PASS` | Ran real `yolov8n.pt` training & validation ([`src/smoke_test.py`](src/smoke_test.py) & [`data/smoke_test_report.json`](data/smoke_test_report.json)): confirmed `nc=2` (`helmet`, `no_helmet`), GPU usage, validation `mAP` output, `weights/best.pt` (`6.17 MB`) + `results.png` creation, persistent copy verification, and post-test cleanup. |
-| **6** | **Colab Session Limits & Resume Procedure** | `PASS` | Documented in [`notebooks/SiteSentinel_Colab_Setup.ipynb`](notebooks/SiteSentinel_Colab_Setup.ipynb) and [`docs/colab_setup.md`](docs/colab_setup.md) (`YOLO('.../weights/last.pt').train(resume=True)`). |
-| **7** | **Git Repo, `.gitignore` & Initial Commit** | `PASS` | Folder structure (`data/`, `models/`, `src/`, `docs/`, `notebooks/`, `README.md`) committed on `main` with zero hardcoded API keys. |
+## Checkpoint 3: Baseline, Scratch Ablation & Final Model Training
+
+Because vanilla COCO-pretrained `yolov8n.pt` does not contain a `helmet` or `no_helmet` class, our **Baseline** is a short 10-epoch training run (`Run 2`). We also conducted an ablation experiment training `yolov8n.yaml` **from scratch** without pretrained weights (`Run 1`, `pretrained=False`, 10 epochs) and trained our **Final Model** (`Run 3`, `yolov8s.pt`, 60 epochs with cosine learning rate scheduling and tuned augmentations).
+
+### 3-Run Validation Comparison Table (`data/valid`: 1,000 Images, 5,457 Boxes)
+
+| Run | Model & Config | Pretrained | Epochs | Overall Precision | Overall Recall | Overall `mAP@0.5` | Overall `mAP@0.5:0.95` | `helmet` `mAP@0.5` | `no_helmet` `mAP@0.5` |
+| :--- | :--- | :---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Run 1 (Ablation)** | `yolov8n.yaml` (From Scratch) | `False` | 10 | 1.21% | 44.66% | **7.19%** | 2.75% | 12.96% | 1.42% |
+| **Run 2 (Baseline)** | `yolov8n.pt` (Short Baseline) | `True` (COCO) | 10 | 73.57% | 56.63% | **65.17%** | 29.18% | 65.35% | 64.99% |
+| **Run 3 (Final)** | **`yolov8s.pt` (Cosine LR + Aug)** | **`True` (COCO)** | **60** | **88.50%** | **76.73%** | **85.92%** | **47.27%** | **86.34%** | **85.50%** |
+
+### Key Takeaways & Overfitting Analysis
+
+1. **Pretrained Weights vs. Training From Scratch (`Run 2` vs. `Run 1`)**:
+   - At 10 epochs, transfer learning from COCO pretrained weights (`Run 2`, `mAP@0.5 = 65.17%`) outperforms training `yolov8n.yaml` from random initialization (`Run 1`, `mAP@0.5 = 7.19%`) by **+57.98 percentage points** (`9.06×` higher `mAP@0.5`). Pretrained backbone features accelerate early convergence and drastically improve minority-class (`no_helmet`) localization.
+2. **Baseline vs. Final Model (`Run 2` vs. `Run 3`)**:
+   - Scaling from a 10-epoch `yolov8n` baseline to a 60-epoch `yolov8s` model with cosine learning rate scheduling (`cos_lr=True`), HSV color jitter, horizontal flip (`fliplr=0.5`), mosaic (`mosaic=1.0`, disabled for the final 10 epochs via `close_mosaic=10`), and light mixup (`mixup=0.1`) increased validation `mAP@0.5` from **`65.17%` → `85.92%` (`+20.75%`)** and `mAP@0.5:0.95` from **`29.18%` → `47.27%` (`+18.09%`)**.
+   - Crucially, `no_helmet` recall rose from **`47.58%` → `77.77%` (`+30.19%`)** with **`85.62%` precision**, directly reducing missed safety violations.
+3. **Overfitting Check**:
+   - Both training loss (`box_loss + cls_loss`) and validation loss decrease smoothly across all 60 epochs without late-epoch validation loss spikes or validation `mAP` degradation. Disabling mosaic augmentation during the final 10 epochs (`close_mosaic=10`) and using `AdamW` weight decay (`0.0005`) with cosine LR decay stabilized fine-grained bounding-box regression.
+4. **Saved Artifacts**:
+   - **Final Model Weights**: Saved locally at `models/best.pt` (and in `runs/detect/run3_final_yolov8s/weights/best.pt`).
+   - **Per-Run Curves & Plots**: `runs/detect/run1_scratch_yolov8n/`, `runs/detect/run2_baseline_yolov8n/`, and `runs/detect/run3_final_yolov8s/` (`results.png`, `results.csv`, `PR_curve.png`, `F1_curve.png`, `confusion_matrix.png`).
+   - **Colab Training Notebook**: [`notebooks/SiteSentinel_Colab_Training.ipynb`](notebooks/SiteSentinel_Colab_Training.ipynb) & CLI trainer [`src/train.py`](src/train.py).
+
+![Checkpoint 3 Training Curves & 3-Run mAP Comparison](assets/checkpoint3_training_curves.png)
