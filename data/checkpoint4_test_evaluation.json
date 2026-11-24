@@ -1,0 +1,246 @@
+{
+  "evaluated_split": "test (data/test: 500 unseen images, 2,555 ground-truth boxes: 1,715 helmet + 840 no_helmet)",
+  "test_set_runs": {
+    "run1_scratch_yolov8n": {
+      "title": "Run 1: YOLOv8n From Scratch (10 Epochs, pretrained=False)",
+      "model": "yolov8n.yaml",
+      "epochs": 10,
+      "pretrained": false,
+      "overall": {
+        "precision": 0.0115,
+        "recall": 0.4282,
+        "f1": 0.0224,
+        "mAP50": 0.0684,
+        "mAP50_95": 0.0247
+      },
+      "per_class": {
+        "helmet": {
+          "precision": 0.0128,
+          "recall": 0.5242,
+          "f1": 0.0249,
+          "AP50": 0.1282,
+          "AP50_95": 0.0464
+        },
+        "no_helmet": {
+          "precision": 0.0102,
+          "recall": 0.3321,
+          "f1": 0.0199,
+          "AP50": 0.0085,
+          "AP50_95": 0.003
+        }
+      },
+      "speed": {
+        "preprocess_ms": 0.08,
+        "inference_ms": 1.04,
+        "postprocess_ms": 4.71,
+        "total_ms": 5.83,
+        "inference_fps": 892.9
+      }
+    },
+    "run2_baseline_yolov8n": {
+      "title": "Run 2: YOLOv8n Pretrained Baseline (10 Epochs, pretrained=True)",
+      "model": "yolov8n.pt",
+      "epochs": 10,
+      "pretrained": true,
+      "overall": {
+        "precision": 0.7105,
+        "recall": 0.571,
+        "f1": 0.6332,
+        "mAP50": 0.6457,
+        "mAP50_95": 0.2847
+      },
+      "per_class": {
+        "helmet": {
+          "precision": 0.5595,
+          "recall": 0.6904,
+          "f1": 0.6181,
+          "AP50": 0.6674,
+          "AP50_95": 0.2341
+        },
+        "no_helmet": {
+          "precision": 0.8615,
+          "recall": 0.4516,
+          "f1": 0.5926,
+          "AP50": 0.6241,
+          "AP50_95": 0.3352
+        }
+      },
+      "speed": {
+        "preprocess_ms": 0.12,
+        "inference_ms": 2.2,
+        "postprocess_ms": 10.7,
+        "total_ms": 13.02,
+        "inference_fps": 431.0
+      }
+    },
+    "run3_final_yolov8s": {
+      "title": "Run 3: YOLOv8s Final Model (60 Epochs, Cosine LR + Tuned Augmentation)",
+      "model": "yolov8s.pt",
+      "epochs": 60,
+      "pretrained": true,
+      "overall": {
+        "precision": 0.8723,
+        "recall": 0.7411,
+        "f1": 0.8014,
+        "mAP50": 0.8403,
+        "mAP50_95": 0.4575
+      },
+      "per_class": {
+        "helmet": {
+          "precision": 0.8958,
+          "recall": 0.7667,
+          "f1": 0.8262,
+          "AP50": 0.866,
+          "AP50_95": 0.4689
+        },
+        "no_helmet": {
+          "precision": 0.8489,
+          "recall": 0.7155,
+          "f1": 0.7765,
+          "AP50": 0.8145,
+          "AP50_95": 0.4461
+        }
+      },
+      "speed": {
+        "preprocess_ms": 0.14,
+        "inference_ms": 3.85,
+        "postprocess_ms": 28.07,
+        "total_ms": 32.06,
+        "inference_fps": 250.6
+      }
+    }
+  },
+  "docs_artifacts_saved": {
+    "confusion_matrix": "docs/confusion_matrix.png",
+    "confusion_matrix_normalized": "docs/confusion_matrix_normalized.png",
+    "PR_curve": "docs/PR_curve.png",
+    "F1_curve": "docs/F1_curve.png",
+    "training_curves": "docs/training_curves.png",
+    "failure_grid_8": "docs/failure_analysis_grid_8.jpg"
+  },
+  "failure_analysis_50_test_images": {
+    "images_inspected": 50,
+    "perfect_images": 21,
+    "images_with_errors": 29,
+    "error_group_counts": {
+      "distant_or_crowded_missed": 15,
+      "helmet_cap_or_background_confusion": 7,
+      "dark_or_blurry_conditions": 2,
+      "unusual_helmet_color_or_extreme_angle": 5
+    }
+  },
+  "failure_case_studies_8": [
+    {
+      "case_id": 1,
+      "title": "Case 1: Distant & Crowded Workers Missed",
+      "test_image": "000091_jpg.rf.d00e37a41ab48ba351a00a46698397b9.jpg",
+      "mean_luminance": 147.4,
+      "gt_helmet": 0,
+      "gt_no_helmet": 9,
+      "missed_fn_count": 6,
+      "class_swap_count": 0,
+      "false_positive_count": 0,
+      "why_failed": "Distant small heads (<1% frame area) in a dense group are below YOLOv8s stride-8 feature resolution.",
+      "what_would_help": "Train/infer at imgsz=960 or use SAHI sliced inference + a P2 small-object detection head.",
+      "screenshot": "docs/failure_examples/failure_01.jpg"
+    },
+    {
+      "case_id": 2,
+      "title": "Case 2: Partial Occlusion in Crowd",
+      "test_image": "000481_jpg.rf.3ad0a0c83830dd9008994149f1182c7b.jpg",
+      "mean_luminance": 128.7,
+      "gt_helmet": 4,
+      "gt_no_helmet": 4,
+      "missed_fn_count": 8,
+      "class_swap_count": 0,
+      "false_positive_count": 0,
+      "why_failed": "Workers standing behind foreground workers have >50% of their head/helmet occluded, suppressing NMS recall.",
+      "what_would_help": "Enable Soft-NMS / Wise-IoU loss and add synthetic occlusion/cutout augmentation during training.",
+      "screenshot": "docs/failure_examples/failure_02.jpg"
+    },
+    {
+      "case_id": 3,
+      "title": "Case 3: Cap / Soft Hat Confused with Helmet",
+      "test_image": "000540_jpg.rf.8d37ba60019474ac87e8136a9d4e0008.jpg",
+      "mean_luminance": 127.6,
+      "gt_helmet": 0,
+      "gt_no_helmet": 9,
+      "missed_fn_count": 6,
+      "class_swap_count": 2,
+      "false_positive_count": 0,
+      "why_failed": "Worker wearing a rounded baseball cap/hood shares dome silhouette with a hard hat, causing class swap.",
+      "what_would_help": "Add hard-negative training samples of baseball caps, beanies, and hoods labeled explicitly as no_helmet.",
+      "screenshot": "docs/failure_examples/failure_03.jpg"
+    },
+    {
+      "case_id": 4,
+      "title": "Case 4: Head / Hair Color Confused with Helmet",
+      "test_image": "000991_jpg.rf.c8972ca60c7dd2c216becd14342cd948.jpg",
+      "mean_luminance": 163.4,
+      "gt_helmet": 13,
+      "gt_no_helmet": 0,
+      "missed_fn_count": 1,
+      "class_swap_count": 1,
+      "false_positive_count": 0,
+      "why_failed": "High-contrast hair/headgear under bright glare triggers a helmet vs. no_helmet classification swap.",
+      "what_would_help": "Increase classification loss weight (cls=1.0) and add multi-spectral brightness/contrast augmentation.",
+      "screenshot": "docs/failure_examples/failure_04.jpg"
+    },
+    {
+      "case_id": 5,
+      "title": "Case 5: Dark / Underexposed Indoor Scene",
+      "test_image": "000074_jpg.rf.42a5aecf2228b0e103ea62c69334350e.jpg",
+      "mean_luminance": 78.9,
+      "gt_helmet": 1,
+      "gt_no_helmet": 0,
+      "missed_fn_count": 1,
+      "class_swap_count": 0,
+      "false_positive_count": 0,
+      "why_failed": "Low luminance (mean luma < 85) reduces edge contrast between dark helmets/hair and dark backgrounds.",
+      "what_would_help": "Apply CLAHE / low-light gamma preprocessing before inference and expand dim/nighttime training photos.",
+      "screenshot": "docs/failure_examples/failure_05.jpg"
+    },
+    {
+      "case_id": 6,
+      "title": "Case 6: Motion Blur & Low Contrast Shadow",
+      "test_image": "000273_jpg.rf.f559ad331b123e9dafc26ec148ef8622.jpg",
+      "mean_luminance": 38.6,
+      "gt_helmet": 2,
+      "gt_no_helmet": 0,
+      "missed_fn_count": 2,
+      "class_swap_count": 0,
+      "false_positive_count": 0,
+      "why_failed": "Shadowed faces and motion blur smear head boundaries, causing confidence to drop below the 0.30 threshold.",
+      "what_would_help": "Add random motion-blur augmentation and use temporal multi-frame tracking across consecutive video frames.",
+      "screenshot": "docs/failure_examples/failure_06.jpg"
+    },
+    {
+      "case_id": 7,
+      "title": "Case 7: Unusual Helmet Color / Background FP",
+      "test_image": "000012_jpg.rf.834defa565497913bc9305208b0e212b.jpg",
+      "mean_luminance": 109.0,
+      "gt_helmet": 6,
+      "gt_no_helmet": 0,
+      "missed_fn_count": 2,
+      "class_swap_count": 0,
+      "false_positive_count": 0,
+      "why_failed": "Round background object or non-standard helmet color/angle produces a false-positive or missed detection.",
+      "what_would_help": "Use person-box spatial gating (only accept helmet/no_helmet inside upper 35% of a detected person box).",
+      "screenshot": "docs/failure_examples/failure_07.jpg"
+    },
+    {
+      "case_id": 8,
+      "title": "Case 8: Extreme Edge Cutoff / Steep Angle",
+      "test_image": "000013_jpg.rf.8ef8b7161c252abac97e7722d11e942e.jpg",
+      "mean_luminance": 88.8,
+      "gt_helmet": 1,
+      "gt_no_helmet": 0,
+      "missed_fn_count": 1,
+      "class_swap_count": 0,
+      "false_positive_count": 1,
+      "why_failed": "Heads partially cropped at the frame boundary lack full context and get suppressed near border padding.",
+      "what_would_help": "Avoid reflection border padding during dataset export and use wider-FOV camera framing.",
+      "screenshot": "docs/failure_examples/failure_08.jpg"
+    }
+  ]
+}
