@@ -354,15 +354,20 @@ def process_image_mode(
 
     if n_nh > 0:
         status_md = (
-            f"### VIOLATION DETECTED: `{n_nh}` Worker(s) Without Helmet\n"
-            f"- **Wearing Helmet (Compliant):** `{n_h}` | **Without Helmet (`no_helmet`):** `{n_nh}` (max conf `{max_nh_conf:.2f}`)\n"
-            f"- **Resolution:** `{orig_w} × {orig_h}` | **Confidence Threshold:** `{float(conf_thresh):.2f}` | **Speed:** `{fps:.1f} FPS` (`{dt*1000:.1f} ms`)"
+            f"### 🚨 SAFETY VIOLATION DETECTED — `{n_nh}` Person(s) Without a Construction Helmet\n"
+            f"- **🟢 Wearing Helmet (Compliant):** `{n_h}` | **🔴 Without Helmet (`no_helmet` — bare head / cap / turban / muffler):** `{n_nh}` (max conf `{max_nh_conf:.2f}`)\n"
+            f"- **Image Size:** `{orig_w} × {orig_h} px` | **Confidence Threshold:** `{float(conf_thresh):.2f}` | **Processing Speed:** `{fps:.1f} FPS` (`{dt*1000:.1f} ms`)"
+        )
+    elif n_h > 0:
+        status_md = (
+            f"### ✅ ALL COMPLIANT — `{n_h}` Worker(s) Wearing Construction Helmets (`0` Violations)\n"
+            f"- **🟢 Wearing Helmet (Compliant):** `{n_h}` | **🔴 Without Helmet (`no_helmet`):** `0`\n"
+            f"- **Image Size:** `{orig_w} × {orig_h} px` | **Confidence Threshold:** `{float(conf_thresh):.2f}` | **Processing Speed:** `{fps:.1f} FPS` (`{dt*1000:.1f} ms`)"
         )
     else:
         status_md = (
-            f"### COMPLIANT: `{n_h}` Worker(s) Wearing Helmets (`0` Violations)\n"
-            f"- **Wearing Helmet (Compliant):** `{n_h}` | **Without Helmet (`no_helmet`):** `0`\n"
-            f"- **Resolution:** `{orig_w} × {orig_h}` | **Confidence Threshold:** `{float(conf_thresh):.2f}` | **Speed:** `{fps:.1f} FPS` (`{dt*1000:.1f} ms`)"
+            f"### ℹ️ No Workers / Heads Detected Above `{float(conf_thresh):.2f}` Confidence\n"
+            f"- Try lowering the **Confidence Threshold** slider on the right (e.g. to `0.25`) if workers are far away (`{orig_w} × {orig_h} px`, `{fps:.1f} FPS`)."
         )
 
     return (
@@ -584,14 +589,14 @@ def process_video_mode(
     avg_h_per_frame = total_h_boxes / max(1, frame_idx)
     df = load_violation_log_df()
 
+    badge = "🚨" if engine.session_violations > 0 else "✅"
     status_md = (
-        f"### Video Processing Complete (`{v_file.name}`){truncated_notice}\n"
-        f"- **Frames Processed:** `{frame_idx}` (`{frame_idx/src_fps:.1f}s` @ `{src_fps:.1f} FPS` native) | **Speed:** **`{avg_fps:.1f} FPS`** End-to-End\n"
-        f"- **Runtime:** {get_runtime_label()} | `imgsz={imgsz}` | YOLO on every `{detect_every_n}` frame(s) "
-        f"(`{yolo_calls}` of `{frame_idx}` frames)\n"
-        f"- **Confirmed Violations in This Video:** **`{engine.session_violations}`** "
-        f"(requiring `{int(confirm_frames)}` consecutive frames at `conf >= {float(conf_thresh):.2f}`)\n"
-        f"- **Workers Wearing Helmets:** peak `{max_h_seen}` / avg `{avg_h_per_frame:.1f}` per frame"
+        f"### {badge} Video Analysis Complete (`{v_file.name}`){truncated_notice}\n"
+        f"- **Confirmed Safety Violations in This Video:** **`{engine.session_violations}`** "
+        f"*(alert triggers after `{int(confirm_frames)}` consecutive `no_helmet` frames at `conf >= {float(conf_thresh):.2f}`)*\n"
+        f"- **🟢 Compliant Workers (Wearing Helmet):** peak `{max_h_seen}` / avg `{avg_h_per_frame:.1f}` per frame\n"
+        f"- **⏱️ Performance:** `{frame_idx}` frames (`{frame_idx/src_fps:.1f}s` @ `{src_fps:.1f} FPS`) processed at **`{avg_fps:.1f} FPS`** "
+        f"({get_runtime_label()}, `imgsz={imgsz}`, stride=`{detect_every_n}`)"
     )
 
     return (
@@ -670,11 +675,12 @@ def process_webcam_stream(
     annotated_rgb = cv2.cvtColor(annotated_bgr, cv2.COLOR_BGR2RGB)
     df = load_violation_log_df()
 
+    live_badge = "🚨 VIOLATION ACTIVE" if n_nh > 0 else ("✅ COMPLIANT" if n_h > 0 else "📹 MONITORING")
     status_md = (
-        f"### Live Webcam Stream Active (Frame `{_WEBCAM_FRAME_IDX}`)\n"
-        f"- **Wearing Helmet:** `{n_h}` | **No Helmet:** `{n_nh}` | "
-        f"**Streak:** `{min(engine.consecutive_no_helmet, int(confirm_frames))}/{int(confirm_frames)}` frames\n"
-        f"- **Model Processing Speed:** `{_WEBCAM_FPS_EMA:.1f} FPS` (`{dt*1000:.1f} ms`) | `imgsz={imgsz}`, YOLO every `{detect_every_n}` frame(s)"
+        f"### {live_badge} — Live Webcam Stream (Frame `{_WEBCAM_FRAME_IDX}`)\n"
+        f"- **🟢 Wearing Helmet:** `{n_h}` | **🔴 No Helmet (`no_helmet`):** `{n_nh}` | "
+        f"**Violation Streak:** `{min(engine.consecutive_no_helmet, int(confirm_frames))}/{int(confirm_frames)}` consecutive frames\n"
+        f"- **Live Processing Speed:** `{_WEBCAM_FPS_EMA:.1f} FPS` (`{dt*1000:.1f} ms/frame`) | **Session Violations Confirmed:** `{engine.session_violations}`"
     )
 
     return (
@@ -736,8 +742,77 @@ def refresh_sidebar():
 # GRADIO UI BUILDER
 # ==============================================================================
 CUSTOM_CSS = """
-.gradio-container { max-width: 1440px !important; }
-.metric-box textarea { font-weight: 700 !important; font-size: 1.02rem !important; }
+.gradio-container {
+    max-width: 1480px !important;
+    margin: 0 auto !important;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+}
+.hero-header {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    border: 1px solid #334155;
+    border-radius: 14px;
+    padding: 20px 24px;
+    margin-bottom: 14px;
+    color: #f8fafc !important;
+}
+.hero-header h1 {
+    margin: 0 0 6px 0 !important;
+    font-size: 1.65rem !important;
+    font-weight: 800 !important;
+    color: #ffffff !important;
+}
+.hero-header p {
+    margin: 0 0 12px 0 !important;
+    color: #cbd5e1 !important;
+    font-size: 0.98rem !important;
+}
+.rule-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 10px;
+}
+.rule-pill {
+    padding: 7px 13px;
+    border-radius: 8px;
+    font-size: 0.86rem;
+    font-weight: 600;
+    line-height: 1.35;
+}
+.pill-green {
+    background: rgba(34, 197, 94, 0.16);
+    border: 1px solid rgba(74, 222, 128, 0.45);
+    color: #86efac;
+}
+.pill-red {
+    background: rgba(239, 68, 68, 0.16);
+    border: 1px solid rgba(248, 113, 113, 0.45);
+    color: #fca5a5;
+}
+.pill-blue {
+    background: rgba(56, 189, 248, 0.15);
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    color: #bae6fd;
+}
+.status-card {
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 12px;
+    padding: 12px 18px !important;
+    margin-bottom: 12px !important;
+    background: rgba(15, 23, 42, 0.04);
+}
+.step-guide {
+    border-left: 4px solid #3b82f6;
+    padding: 8px 14px;
+    margin-bottom: 10px;
+    border-radius: 0 8px 8px 0;
+    background: rgba(59, 130, 246, 0.07);
+    font-size: 0.92rem;
+}
+.metric-box textarea {
+    font-weight: 700 !important;
+    font-size: 1.0rem !important;
+}
 """
 
 
@@ -759,106 +834,146 @@ def build_app() -> gr.Blocks:
 
     speed_defaults = get_speed_defaults()
     runtime_label = get_runtime_label()
+    space_note = (
+        " &nbsp;|&nbsp; ☁️ **Free CPU Space:** Video & Photo modes are recommended; Live Webcam is a bonus."
+        if IS_HF_SPACE
+        else ""
+    )
 
     with gr.Blocks(title="SiteSentinel — AI Construction Safety Monitor") as app:
-        gr.Markdown(
-            "# SiteSentinel — Real-Time Construction Safety & Helmet Violation Monitor\n"
-            "**One-liner:** Detects construction workers with and without helmets in real time using fine-tuned **YOLOv8s (`84.03%` test `mAP@0.5`)** "
-            "and logs confirmed safety violations across consecutive video frames.\n\n"
-            f"Running on: **{runtime_label}**"
-            + (" — free CPU Space, so FPS is lower than on a GPU. **Video Upload is the most reliable mode**; webcam is a bonus." if IS_HF_SPACE else "")
+        gr.HTML(
+            f"""
+            <div class="hero-header">
+                <h1>🦺 SiteSentinel — Real-Time Construction Safety &amp; Helmet Compliance Monitor</h1>
+                <p>
+                    Powered by fine-tuned <b>YOLOv8s (84.03% test mAP@0.5)</b> + <b>Pose Head Tracker</b> + <b>Strict Headgear Verifier</b>
+                    &nbsp;|&nbsp; Active Engine: <b>{runtime_label}</b>{space_note}
+                </p>
+                <div class="rule-pills">
+                    <span class="rule-pill pill-green">
+                        🟢 <b>GREEN BOX (helmet):</b> Only real rigid construction safety hard hats
+                    </span>
+                    <span class="rule-pill pill-red">
+                        🔴 <b>RED BOX (no_helmet):</b> Bare head, hair, baseball cap, turban, muffler/scarf, hood, or any non-helmet covering
+                    </span>
+                    <span class="rule-pill pill-blue">
+                        ⏱️ <b>Smart Alert Rule:</b> Confirms violation after <b>8 consecutive frames</b> (filters brief flickers) with a <b>45-frame cooldown</b>
+                    </span>
+                </div>
+            </div>
+            """
         )
 
         with gr.Row():
             # LEFT COLUMN: 3 Detection Modes (Image Upload, Video Upload, Live Webcam)
             with gr.Column(scale=7):
                 status_banner = gr.Markdown(
-                    "### Ready — Choose **1. Image Upload**, **2. Video Upload**, or **3. Live Webcam** below."
+                    "### 👋 Ready — Select **1. Photo Check**, **2. Video Monitor**, or **3. Live Webcam** below to begin.",
+                    elem_classes=["status-card"],
                 )
 
                 with gr.Tabs():
                     # TAB 1: IMAGE UPLOAD
-                    with gr.TabItem("1. Image Upload") as tab_img:
+                    with gr.TabItem("📸 1. Photo Check (Image Upload)") as tab_img:
                         gr.Markdown(
-                            "**Instructions:** Upload any construction site photo (or click a sample below). "
-                            "Green boxes mark workers wearing helmets (`helmet`); red boxes mark bare-headed workers (`no_helmet`)."
+                            "**How to use Photo Check:**\n"
+                            "1. **Upload** any photo below (or **click any sample thumbnail** at the bottom — includes site crews & a turban test photo).\n"
+                            "2. Detection runs **automatically** on upload. Drag the **Confidence Threshold** slider on the right to adjust sensitivity.\n"
+                            "3. **🟢 Green boxes** = wearing a real safety helmet (`helmet`); **🔴 Red boxes** = bare head, cap, turban, or muffler (`no_helmet`).",
+                            elem_classes=["step-guide"],
                         )
                         with gr.Row():
-                            img_input = gr.Image(type="numpy", label="Upload Construction Site Photo", height=400)
-                            img_output = gr.Image(type="numpy", label="Detection Output (Green = Helmet, Red = No Helmet)", height=400)
+                            img_input = gr.Image(type="numpy", label="Step 1: Upload Photo (or Click a Sample Below)", height=400)
+                            img_output = gr.Image(type="numpy", label="Step 2: Compliance Result (Green = Helmet, Red = No Helmet)", height=400)
                         with gr.Row():
-                            img_run_btn = gr.Button("Analyze Image", variant="primary")
-                            img_log_chk = gr.Checkbox(value=False, label="Also append single-image violations to CSV log")
+                            img_run_btn = gr.Button("🔍 Re-Analyze Photo", variant="primary")
+                            img_log_chk = gr.Checkbox(value=False, label="Also record single-photo violations in the CSV log table")
                         if sample_images:
                             gr.Examples(
                                 examples=[[p] for p in sample_images],
                                 inputs=[img_input],
-                                label="Sample Construction Site Photos (Click Any Thumbnail to Test)",
+                                label="Quick-Test Sample Photos (Click Any Thumbnail — Includes Construction Crews & Turban Test)",
                             )
 
                     # TAB 2: VIDEO UPLOAD
-                    with gr.TabItem("2. Video Upload (Multi-Frame Violation Logic)") as tab_vid:
+                    with gr.TabItem("🎬 2. Video Monitor (Multi-Frame Alerting)") as tab_vid:
                         gr.Markdown(
-                            "**Instructions:** Upload an `.mp4` site video (or click one of the 5 labelled test videos below) and click **Process Video**. "
-                            "A violation alert is raised only when a worker is seen without a helmet for **8 consecutive frames**, saving a timestamped photo and CSV row."
+                            "**How to use Video Monitor:**\n"
+                            "1. **Upload** an `.mp4` or `.webm` video (or click one of the **5 Ground-Truth Test Videos** below).\n"
+                            "2. Click **▶️ Run Video Safety Monitor**. A progress bar will track frame-by-frame analysis.\n"
+                            "3. Whenever a person goes without a safety helmet for **8 consecutive frames**, a **red warning banner** appears on the video, "
+                            "a **timestamped photo** is saved to the Evidence Gallery, and a row is appended to the **CSV Log**.",
+                            elem_classes=["step-guide"],
                         )
                         with gr.Row():
-                            vid_input = gr.Video(label="Upload Site Video (.mp4, up to 200 MB / 2 min)", height=400)
-                            vid_output = gr.Video(label="Annotated Output Video with Red Violation Alerts", height=400)
-                        vid_run_btn = gr.Button("Process Video & Confirm Multi-Frame Violations", variant="primary")
+                            vid_input = gr.Video(label="Step 1: Upload Video (.mp4 / .webm, up to 200 MB)", height=400)
+                            vid_output = gr.Video(label="Step 2: Annotated Output Video with Live HUD & Violation Alerts", height=400)
+                        vid_run_btn = gr.Button("▶️ Run Video Safety Monitor (8-Frame Confirmation)", variant="primary")
                         if sample_videos:
+                            gr.Markdown(
+                                "**Quick-Test Ground-Truth Videos:** "
+                                "`video4` = Mixed crew *(2 violations)* &nbsp;|&nbsp; "
+                                "`video3` = Takes helmet off & puts back on *(2 violations)* &nbsp;|&nbsp; "
+                                "`video2` = Continuous bare head *(1 violation)* &nbsp;|&nbsp; "
+                                "`video1` = All wearing helmets *(0 violations)* &nbsp;|&nbsp; "
+                                "`video5` = Brief 0.6s walk-past *(0 violations — filtered)*"
+                            )
                             gr.Examples(
                                 examples=[[p] for p in sample_videos],
                                 inputs=[vid_input],
-                                label="5 Labelled Ground-Truth Test Videos (Click to Load, Then Click Process Video)",
+                                label="Click Any Test Video Below, Then Click 'Run Video Safety Monitor'",
                             )
 
                     # TAB 3: LIVE WEBCAM
-                    with gr.TabItem("3. Live Webcam (Real-Time Stream)") as tab_cam:
+                    with gr.TabItem("📹 3. Live Webcam (Real-Time Stream)") as tab_cam:
                         gr.Markdown(
-                            "**Instructions:** Click the camera icon to grant browser webcam permission and start streaming. "
-                            "*(Note: Browser HTTP webcam streaming typically runs at ~10–18 FPS; if permission is denied, click the camera icon in your browser's address bar to allow access.)*"
+                            "**How to use Live Webcam:**\n"
+                            "1. Click the **Camera icon** inside *Live Webcam Input* below and click **Allow** if your browser asks for camera permission.\n"
+                            "2. Move naturally in front of your camera — our **Pose Head Tracker + Strict Verifier** tracks dynamic movement in real time.\n"
+                            "3. Bare heads, **caps, turbans, and mufflers/hoods** are all flagged as **🔴 `no_helmet`**; only a real safety hard hat shows **🟢 `helmet`**.",
+                            elem_classes=["step-guide"],
                         )
                         with gr.Row():
                             webcam_input = gr.Image(
                                 sources=["webcam"],
                                 type="numpy",
                                 streaming=True,
-                                label="Live Webcam Input",
+                                label="Live Webcam Input (Click Camera Icon to Start)",
                                 height=380,
                             )
                             webcam_output = gr.Image(
                                 type="numpy",
-                                label="Live Annotated Stream",
+                                label="Live Annotated Safety Stream (Green = Helmet, Red = No Helmet)",
                                 height=380,
                             )
-                        webcam_snap_btn = gr.Button("Analyze Current Webcam Frame", variant="secondary")
+                        webcam_snap_btn = gr.Button("📸 Analyze Current Webcam Frame", variant="secondary")
 
-                gr.Markdown(
-                    "> **Known Limitations & Best Practices:** Works best in daylight or well-lit indoor sites within 15–30 m of the camera. "
-                    "Very tiny distant heads (`< 10 px`), heavy head occlusion (`> 60%`), or extreme darkness may reduce recall. "
-                    "The system tracks frame-level violation episodes rather than persistent individual identities across camera exits."
-                )
+                with gr.Accordion("ℹ️ Operating Guidelines & Known Limitations (Click to Expand)", open=False):
+                    gr.Markdown(
+                        "- **Strict Helmet-Only Policy:** Only rigid construction hard hats are counted as `helmet`. Baseball caps, turbans (`dastar`/`pagri`), mufflers/scarves, hoodies, and beanies are strictly classified as `no_helmet`.\n"
+                        "- **Best Camera Framing:** Works best in daylight or well-lit indoor areas within `0.4 m – 25 m` of the camera. Extremely tiny heads (`< 15 px`) or heavy occlusion (`> 65%`) can lower single-frame recall.\n"
+                        "- **Episode Tracking:** The violation engine tracks consecutive `no_helmet` frames with a 45-frame cooldown rather than facial-recognition identity across multiple cameras."
+                    )
 
             # RIGHT COLUMN: Sidebar Telemetry, Sliders, Evidence Gallery & Violation Log Table
             with gr.Column(scale=5):
-                gr.Markdown("### Live Telemetry & Controls")
+                gr.Markdown("### 📊 Live Safety Dashboard & Controls")
                 with gr.Row():
                     fps_box = gr.Textbox(
                         value="Ready",
-                        label="Processing Speed (FPS)",
+                        label="⚡ Processing Speed",
                         interactive=False,
                         elem_classes=["metric-box"],
                     )
                     total_violations_box = gr.Textbox(
                         value=f"0 in current run ({len(load_violation_log_df())} total logged)",
-                        label="Confirmed Violations (Current Run / Total Logged)",
+                        label="🚨 Confirmed Violations (Current / Total)",
                         interactive=False,
                         elem_classes=["metric-box"],
                     )
                 compliant_box = gr.Textbox(
                     value="0 wearing helmet / 0 no-helmet",
-                    label="Workers Wearing Helmets (Compliant vs. No-Helmet)",
+                    label="🦺 Live Headgear Count (Wearing Helmet vs. No-Helmet)",
                     interactive=False,
                     elem_classes=["metric-box"],
                 )
@@ -868,69 +983,70 @@ def build_app() -> gr.Blocks:
                     maximum=0.90,
                     value=DEFAULT_CONF_THRESHOLD,
                     step=0.05,
-                    label="Confidence Threshold (--conf)",
-                    info="Default 0.35 (F1 peak from Checkpoint 4). Lower = more detections; Higher = fewer false alarms.",
+                    label="🎯 Detection Confidence Threshold",
+                    info="Default 0.35 (optimal balance). Lower (0.25) = catches smaller/distant heads; Higher (0.55) = stricter.",
                 )
-                with gr.Row():
-                    confirm_slider = gr.Slider(
-                        minimum=1,
-                        maximum=20,
-                        value=DEFAULT_CONFIRM_FRAMES,
-                        step=1,
-                        label="Consecutive Frames to Confirm",
-                        info="Default 8 frames (~0.27s @ 30 FPS) to filter brief flickers.",
-                    )
-                    cooldown_slider = gr.Slider(
-                        minimum=10,
-                        maximum=90,
-                        value=DEFAULT_COOLDOWN_FRAMES,
-                        step=5,
-                        label="Cooldown Frames After Alert",
-                        info="Default 45 frames to prevent duplicate alert spam.",
-                    )
 
-                with gr.Accordion("Speed Settings (Video & Webcam)", open=True):
+                with gr.Accordion("⚙️ Advanced Alert Timing & Speed Settings", open=False):
+                    with gr.Row():
+                        confirm_slider = gr.Slider(
+                            minimum=1,
+                            maximum=20,
+                            value=DEFAULT_CONFIRM_FRAMES,
+                            step=1,
+                            label="Consecutive Frames to Confirm Alert",
+                            info="Default 8 frames (~0.27s @ 30 FPS) to filter brief 1-frame flickers.",
+                        )
+                        cooldown_slider = gr.Slider(
+                            minimum=10,
+                            maximum=90,
+                            value=DEFAULT_COOLDOWN_FRAMES,
+                            step=5,
+                            label="Cooldown Frames After Alert",
+                            info="Default 45 frames between alerts to prevent duplicate spam.",
+                        )
                     with gr.Row():
                         imgsz_dropdown = gr.Dropdown(
                             choices=IMGSZ_CHOICES,
                             value=speed_defaults["imgsz"],
-                            label="Inference Image Size (px)",
-                            info="Smaller = faster, slightly less accurate on tiny/distant heads.",
+                            label="Video Inference Resolution (px)",
+                            info="640 = max accuracy (GPU default); 480/416 = 2-3x faster on CPU.",
                         )
                         skip_slider = gr.Slider(
                             minimum=1,
                             maximum=3,
                             value=speed_defaults["skip"],
                             step=1,
-                            label="Run Detection Every Nth Frame",
-                            info="2 = YOLO on every 2nd frame; boxes are reused in between.",
+                            label="Video Frame Stride (Run Every Nth Frame)",
+                            info="1 = every frame; 2 = every 2nd frame (2.8x faster on CPU videos).",
                         )
 
-                gr.Markdown("### Saved Violation Evidence Photos (`violations/`)")
+                with gr.Row():
+                    refresh_btn = gr.Button("🔄 Refresh Log & Gallery", variant="secondary", size="sm")
+                    clear_btn = gr.Button("🗑️ Clear Violation Log & Photos", variant="stop", size="sm")
+
+                gr.Markdown("### 📸 Saved Violation Evidence (`violations/`)")
                 evidence_gallery = gr.Gallery(
                     value=load_evidence_gallery(),
-                    label="Timestamped Evidence Snapshots",
+                    label="Timestamped Violation Snapshots (Click Any Photo to Enlarge)",
                     columns=3,
-                    height=200,
+                    height=210,
                     object_fit="contain",
                 )
 
-                gr.Markdown("### Violation Log Table (`logs/violations.csv`)")
+                gr.Markdown("### 📋 Violation Log Table (`logs/violations.csv`)")
                 log_table = gr.Dataframe(
                     value=load_violation_log_df(),
-                    label="Append-Only CSV Violation Log",
+                    label="Append-Only Violation Records (Most Recent First)",
                     interactive=False,
                     wrap=True,
                 )
-                with gr.Row():
+                with gr.Accordion("📥 Download CSV Violation Log File", open=False):
                     csv_download = gr.File(
                         value=get_csv_download_path(),
-                        label="Download CSV Violation Log (logs/violations.csv)",
+                        label="Click File Size Link on Right to Download logs/violations.csv",
                         interactive=False,
                     )
-                with gr.Row():
-                    refresh_btn = gr.Button("Refresh Log & Gallery", variant="secondary")
-                    clear_btn = gr.Button("Clear Violation Log & Evidence", variant="stop")
 
         shared_outputs = [
             fps_box,
