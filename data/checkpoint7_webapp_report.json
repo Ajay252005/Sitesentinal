@@ -21,8 +21,8 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "2.4 FPS (422.6 ms)",
-        "compliance": "2 wearing helmet / 0 no-helmet"
+        "fps": "3.6 FPS (275.2 ms)",
+        "compliance": "1 wearing helmet / 0 no-helmet"
       },
       "2_clear_no_helmet": {
         "input_shape": [
@@ -36,7 +36,7 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "9.0 FPS (111.0 ms)",
+        "fps": "8.2 FPS (122.1 ms)",
         "compliance": "0 wearing helmet / 4 no-helmet"
       },
       "3_several_people_mixed": {
@@ -51,7 +51,7 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "6.1 FPS (163.1 ms)",
+        "fps": "6.5 FPS (153.3 ms)",
         "compliance": "4 wearing helmet / 3 no-helmet"
       },
       "4_dark_low_light": {
@@ -66,7 +66,7 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "10.8 FPS (92.2 ms)",
+        "fps": "11.1 FPS (90.1 ms)",
         "compliance": "0 wearing helmet / 2 no-helmet"
       },
       "5_tiny_64x64": {
@@ -81,8 +81,8 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "12.2 FPS (81.6 ms)",
-        "compliance": "1 wearing helmet / 0 no-helmet"
+        "fps": "11.8 FPS (84.6 ms)",
+        "compliance": "1 wearing helmet / 1 no-helmet"
       },
       "6_large_2560x1920": {
         "input_shape": [
@@ -96,8 +96,8 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "3.4 FPS (292.8 ms)",
-        "compliance": "4 wearing helmet / 3 no-helmet"
+        "fps": "3.3 FPS (305.1 ms)",
+        "compliance": "3 wearing helmet / 4 no-helmet"
       }
     },
     "matches_checkpoint5_script_exactly": true,
@@ -116,9 +116,9 @@
         10.0
       ],
       "playback_timing_preserved": true,
-      "fps": "9.0 FPS (Video E2E)"
+      "fps": "8.0 FPS (Video E2E)"
     },
-    "second_video_starts_fresh_without_carryover": false,
+    "second_video_starts_fresh_without_carryover": true,
     "long_video_60s_600frames": {
       "duration_sec": 60.0,
       "frames": 600,
@@ -131,7 +131,7 @@
   "check4_webcam_mode": {
     "permission_denied_or_empty_stream_shows_clear_message": true,
     "live_stream_8_frames_triggers_alert": true,
-    "webcam_fps": "6.2 FPS (169.8 ms)"
+    "webcam_fps": "6.3 FPS (167.3 ms)"
   },
   "check5_and_6_controls_and_state": {
     "confidence_slider_response": {
@@ -146,8 +146,8 @@
         "total_boxes": 7
       },
       "0.75": {
-        "helmet": 3,
-        "no_helmet": 3,
+        "helmet": 1,
+        "no_helmet": 5,
         "total_boxes": 6
       }
     },

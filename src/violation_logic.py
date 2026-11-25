@@ -92,26 +92,27 @@ def classify_head_crop(frame_bgr: np.ndarray, xyxy: tuple[int, int, int, int], p
 def head_box_from_pose_keypoints(kpts_xy, kpts_conf, person_xyxy, img_w: int, img_h: int) -> tuple[int, int, int, int] | None:
     """
     Derive a tight dynamic head bounding box (hx1, hy1, hx2, hy2) from COCO pose facial & shoulder keypoints.
-    Works on close-up laptop webcams, moving subjects, and turbaned/bare heads at any distance.
+    Requires at least 2 visible facial keypoints (nose/eyes/ears) so partial arms/hands at image edges
+    (such as a helper's hand in t.jpeg) are never mistaken for a person's head.
     """
     px1, py1, px2, py2 = [float(v) for v in person_xyxy]
     pw, ph = px2 - px1, py2 - py1
     face_pts = [
         (float(kpts_xy[i][0]), float(kpts_xy[i][1]))
         for i in range(5)
-        if float(kpts_conf[i]) >= 0.20 and float(kpts_xy[i][0]) > 1.0
+        if float(kpts_conf[i]) >= 0.22 and float(kpts_xy[i][0]) > 1.0
     ]
     sh_pts = [
         (float(kpts_xy[i][0]), float(kpts_xy[i][1]))
         for i in (5, 6)
         if float(kpts_conf[i]) >= 0.20 and float(kpts_xy[i][0]) > 1.0
     ]
-    if len(face_pts) >= 1:
+    if len(face_pts) >= 2:
         fx = [p[0] for p in face_pts]
         fy = [p[1] for p in face_pts]
         cx = sum(fx) / len(fx)
         cy = sum(fy) / len(fy)
-        span_x = (max(fx) - min(fx)) if len(face_pts) >= 2 else max(pw * 0.24, 28.0)
+        span_x = max(max(fx) - min(fx), pw * 0.18, 24.0)
         if sh_pts:
             sh_y = min(p[1] for p in sh_pts)
             head_h = max(span_x * 2.0, (sh_y - cy) * 1.85, ph * 0.22)
@@ -123,14 +124,6 @@ def head_box_from_pose_keypoints(kpts_xy, kpts_conf, person_xyxy, img_w: int, im
         hy1 = int(max(0, min(fy) - head_h * 0.68))
         hy2 = int(min(img_h, max(fy) + head_h * 0.44))
         if (hx2 - hx1) >= 18 and (hy2 - hy1) >= 18:
-            return (hx1, hy1, hx2, hy2)
-    # Fallback when a close-up/medium person is detected by pose but their face is turned sideways/away
-    if pw >= img_w * 0.16 and ph >= img_h * 0.24:
-        hx1 = int(max(0, px1 + pw * 0.18))
-        hx2 = int(min(img_w, px2 - pw * 0.18))
-        hy1 = int(max(0, py1))
-        hy2 = int(min(img_h, py1 + min(ph * 0.52, (hx2 - hx1) * 1.25)))
-        if (hx2 - hx1) >= 20 and (hy2 - hy1) >= 20:
             return (hx1, hy1, hx2, hy2)
     return None
 
@@ -238,17 +231,16 @@ def extract_and_clean_detections(
                     v_res = classify_head_crop(frame_bgr, (x1, y1, x2, y2), pad_frac=0.14)
                     box_scale = max((x2 - x1) / max(1, W), (y2 - y1) / max(1, H))
                     if v_res is not None:
-                        # 1) If verifier identifies a turban (dastar/pagri/cloth wrap), flip to no_helmet
-                        # 2) If verifier strongly identifies a bare head on a medium/large or low-conf box, flip to no_helmet
-                        is_turban = v_res["p_turban"] >= 0.45 and v_res["p_turban"] > v_res["p_helmet"]
+                        # 1) If verifier identifies a cap/turban/muffler/hood covering (p_turban), flip to no_helmet
+                        # 2) If verifier identifies a bare head or non-helmet (p_helmet < 0.42), flip to no_helmet
+                        is_non_helmet_covering = v_res["p_turban"] >= 0.35 and v_res["p_turban"] > v_res["p_helmet"]
                         is_false_bare_helmet = (
-                            v_res["p_bare"] >= 0.72
-                            and v_res["p_helmet"] < 0.22
-                            and (conf < 0.62 or box_scale >= 0.14)
+                            (v_res["p_bare"] >= 0.60 and v_res["p_bare"] > v_res["p_helmet"])
+                            or ((v_res["p_turban"] + v_res["p_bare"]) >= 0.62 and (conf < 0.72 or box_scale >= 0.13))
                         )
-                        if is_turban or is_false_bare_helmet:
-                            new_conf = round(max(conf, v_res["p_turban"] if is_turban else v_res["p_bare"]), 4)
-                            no_helmets.append({"cid": 1, "conf": new_conf, "xyxy": (x1, y1, x2, y2)})
+                        if is_non_helmet_covering or is_false_bare_helmet:
+                            new_conf = round(max(conf, v_res["p_turban"] + v_res["p_bare"]), 4)
+                            no_helmets.append({"cid": 1, "conf": min(0.99, new_conf), "xyxy": (x1, y1, x2, y2)})
                             continue
                 helmets.append(item)
             else:
@@ -312,6 +304,28 @@ def extract_and_clean_detections(
                             if (ux2 - ux1) >= 20 and (uy2 - uy1) >= 20:
                                 candidate_pose_heads.append(((ux1, uy1, ux2, uy2), p_conf))
 
+            # In close-up/medium portraits & webcam frames (where pose detects human heads >= 16% of frame),
+            # drop any stray YOLO `helmet` box that does not lie on any detected human head (e.g. a hand holding
+            # turban cloth, a background shelf object, or a wall decoration).
+            if candidate_pose_heads:
+                max_pose_scale = max(
+                    max((hb[2] - hb[0]) / max(1, W), (hb[3] - hb[1]) / max(1, H))
+                    for hb, _ in candidate_pose_heads
+                )
+                if max_pose_scale >= 0.16 and helmets:
+                    valid_helmets = []
+                    for h_box in helmets:
+                        hcx = 0.5 * (h_box["xyxy"][0] + h_box["xyxy"][2])
+                        hcy = 0.5 * (h_box["xyxy"][1] + h_box["xyxy"][3])
+                        on_any_head = any(
+                            compute_box_iou(hb, h_box["xyxy"]) >= 0.15
+                            or ((hb[0] <= hcx <= hb[2]) and (hb[1] <= hcy <= hb[3]))
+                            for hb, _ in candidate_pose_heads
+                        )
+                        if on_any_head:
+                            valid_helmets.append(h_box)
+                    helmets = valid_helmets
+
             for hb, p_conf in candidate_pose_heads:
                     # Check if this pose head overlaps any existing helmet or no_helmet box
                     matched_nh = any(compute_box_iou(hb, b["xyxy"]) >= 0.20 for b in no_helmets)
@@ -333,27 +347,34 @@ def extract_and_clean_detections(
 
                     v_pose = classify_head_crop(frame_bgr, hb, pad_frac=0.08)
                     if overlapping_h_idx is not None:
-                        # A YOLO helmet box overlaps this person's head: double-check full pose head (crown + forehead/temples)
+                        # A YOLO helmet box overlaps this person's head: double-check full pose head (crown + forehead/temples).
+                        # If the verifier sees ANY non-helmet covering (turban, cap, muffler, scarf, hood) or bare head,
+                        # flip the detection to `no_helmet` immediately.
                         if v_pose is not None and (
-                            (v_pose["p_turban"] >= 0.42 and v_pose["p_turban"] > v_pose["p_helmet"])
-                            or (v_pose["p_bare"] >= 0.78 and v_pose["p_helmet"] < 0.18 and helmets[overlapping_h_idx]["conf"] < 0.65)
+                            (v_pose["p_turban"] >= 0.38 and v_pose["p_turban"] > v_pose["p_helmet"])
+                            or (v_pose["p_bare"] >= 0.55 and v_pose["p_bare"] > v_pose["p_helmet"])
+                            or ((v_pose["p_turban"] + v_pose["p_bare"]) >= 0.62 and helmets[overlapping_h_idx]["conf"] < 0.78)
                         ):
                             old_h = helmets.pop(overlapping_h_idx)
-                            nh_conf = round(max(old_h["conf"], v_pose["p_turban"], v_pose["p_bare"]), 4)
-                            no_helmets.append({"cid": 1, "conf": nh_conf, "xyxy": hb})
+                            nh_conf = round(max(old_h["conf"], v_pose["p_turban"] + v_pose["p_bare"]), 4)
+                            no_helmets.append({"cid": 1, "conf": min(0.99, nh_conf), "xyxy": hb})
                             conflicts += 1
                     else:
-                        # YOLO missed this person's head altogether (e.g. close-up webcam user or dynamic moving person
-                        # or close-up turban portrait like Sikh_wearing_turban.jpg).
-                        # Since YOLO already has a 24:1 large-box helmet prior and STILL did not detect a helmet here,
-                        # require very high verifier certainty (>=0.92) before calling a YOLO-missed head a helmet.
+                        # CRITICAL RULE: YOLO (`models/best.pt`) did NOT detect a construction helmet on this person's head!
+                        # Pose-recovered heads (e.g. bare head on live webcam, baseball cap like c.webp, turban like
+                        # Sikh_wearing_turban.jpg, or muffler/scarf covering the head) must ALWAYS be marked `1: no_helmet`
+                        # and NEVER invented as a `0: helmet`!
                         head_scale = max((hb[2] - hb[0]) / max(1, W), (hb[3] - hb[1]) / max(1, H))
-                        if head_scale >= 0.045 and v_pose is not None:
-                            if v_pose["p_helmet"] >= 0.92 and v_pose["p_turban"] < 0.05:
-                                helmets.append({"cid": 0, "conf": round(v_pose["p_helmet"], 4), "xyxy": hb})
-                            else:
-                                nh_c = round(max(0.62, v_pose["p_turban"] + v_pose["p_bare"], p_conf * 0.88), 4)
-                                no_helmets.append({"cid": 1, "conf": min(0.98, nh_c), "xyxy": hb})
+                        if head_scale >= 0.045:
+                            nh_c = round(
+                                max(
+                                    0.72,
+                                    (v_pose["p_turban"] + v_pose["p_bare"]) if v_pose is not None else 0.78,
+                                    p_conf * 0.88,
+                                ),
+                                4,
+                            )
+                            no_helmets.append({"cid": 1, "conf": min(0.98, nh_c), "xyxy": hb})
 
     return helmets, no_helmets, conflicts
 
