@@ -194,6 +194,7 @@ def run_stream(
 
     tracemalloc.start()
     mem_start_kb = tracemalloc.get_traced_memory()[0] / 1024.0
+    t_stream_start = time.perf_counter()
 
     try:
         while True:
@@ -266,10 +267,12 @@ def run_stream(
             cv2.destroyAllWindows()
             cv2.waitKey(1)
 
+    total_stream_sec = time.perf_counter() - t_stream_start
     mem_end_kb = tracemalloc.get_traced_memory()[0] / 1024.0
     tracemalloc.stop()
 
-    avg_e2e_fps = round(sum_e2e_fps / max(1, frame_idx), 2)
+    # True wall-clock end-to-end FPS (avoids harmonic-vs-arithmetic mean inflation when detect_every_n > 1)
+    avg_e2e_fps = round(frame_idx / max(1e-6, total_stream_sec), 2) if detect_every_n > 1 else round(sum_e2e_fps / max(1, frame_idx), 2)
     median_e2e_fps = round(float(np.median(recent_e2e_fps)), 2) if recent_e2e_fps else 0.0
     avg_infer_ms = round(sum_infer_ms / max(1, yolo_calls), 2)
     model_only_fps = round(1000.0 / max(0.1, avg_infer_ms), 2) if avg_infer_ms > 0 else 0.0

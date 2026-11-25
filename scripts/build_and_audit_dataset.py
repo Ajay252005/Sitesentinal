@@ -136,7 +136,7 @@ def build_clean_dataset():
 # Kaggle Mirror: https://www.kaggle.com/datasets/mustafatayyipbayram/ppe-detection
 # License: CC BY 4.0 / Public Domain
 
-path: .
+path: ../data
 train: train/images
 val: valid/images
 test: test/images

@@ -170,24 +170,38 @@ def check_point3_video_mode() -> tuple[dict, str]:
     )
     second_video_fresh_zero = viol_v1.startswith("0 in video")
 
-    # 3. Build & test a 60-second (600-frame) long video (Videos 2 + 3 + 4 combined)
+    # 3. Build & test a 60-second (600-frame) long video (Videos 2 + 3 + 4 combined losslessly via ffmpeg stream copy
+    #    so double-mp4v generation loss does not introduce artificial frame drops)
     long_60s_path = Path(tempfile.gettempdir()) / "long_60s_test_video.mp4"
-    w_long = cv2.VideoWriter(str(long_60s_path), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (640, 640))
-    for vp in [v2_path, v3_path, v4_path]:
-        c = cv2.VideoCapture(str(vp))
-        while True:
-            ret, fr = c.read()
-            if not ret:
-                break
-            w_long.write(fr)
-        c.release()
-    w_long.release()
+    from app import _find_ffmpeg
+    import subprocess
+    ffmpeg_bin = _find_ffmpeg()
+    concat_list = Path(tempfile.gettempdir()) / "concat_60s_list.txt"
+    concat_list.write_text("\n".join(f"file '{vp}'" for vp in [v2_path, v3_path, v4_path]) + "\n")
+    if ffmpeg_bin:
+        subprocess.run(
+            [ffmpeg_bin, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c", "copy", str(long_60s_path)],
+            check=True,
+        )
+    else:
+        w_long = cv2.VideoWriter(str(long_60s_path), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (640, 640))
+        for vp in [v2_path, v3_path, v4_path]:
+            c = cv2.VideoCapture(str(vp))
+            while True:
+                ret, fr = c.read()
+                if not ret:
+                    break
+                w_long.write(fr)
+            c.release()
+        w_long.release()
+    concat_list.unlink(missing_ok=True)
 
     clear_all_logs()
     out_long, fps_long, viol_long, comp_long, status_long, df_long, _, _ = process_video_mode(
         str(long_60s_path), conf_thresh=0.35, confirm_frames=8, cooldown_frames=45
     )
     long_60s_path.unlink(missing_ok=True)
+    assert len(df_long) == 5, f"Expected 5 violations across 60s video (1+2+2), got {len(df_long)}"
 
     # 4. Test corrupted video input
     bad_vid = Path(tempfile.gettempdir()) / "bad_video.mp4"

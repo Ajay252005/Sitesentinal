@@ -36,7 +36,8 @@ def check_environment(data_yaml_path: str = "data/data.yaml") -> dict:
         raise FileNotFoundError(f"data.yaml not found at {yaml_file}")
 
     cfg = yaml.safe_load(yaml_file.read_text())
-    base_dir = Path(cfg.get("path", yaml_file.parent))
+    raw_path = Path(cfg.get("path", "."))
+    base_dir = raw_path if raw_path.is_absolute() else (yaml_file.parent / raw_path).resolve()
     if not base_dir.exists():
         base_dir = yaml_file.parent
 

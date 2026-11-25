@@ -19,43 +19,19 @@ DATASET_DIR = ROOT / "dataset"
 ASSETS_DIR = ROOT / "assets" / "sample_inspections"
 
 CLASS_NAMES = [
-    "Hardhat (helmet)",
-    "Mask",
-    "NO-Hardhat (no_helmet)",
-    "NO-Mask",
-    "NO-Safety Vest",
-    "Person",
-    "Safety Cone",
-    "Safety Vest",
-    "machinery",
-    "vehicle",
+    "helmet",
+    "no_helmet",
 ]
 
 SHORT_NAMES = [
-    "helmet (Hardhat)",
-    "Mask",
-    "no_helmet (NO-Hardhat)",
-    "NO-Mask",
-    "NO-Safety Vest",
-    "Person",
-    "Safety Cone",
-    "Safety Vest",
-    "machinery",
-    "vehicle",
+    "helmet",
+    "no_helmet",
 ]
 
 # Color palette focusing on helmet (green) vs no_helmet (red)
 COLORS = {
-    0: (34, 197, 94),    # helmet / Hardhat -> Bright Green
-    2: (239, 68, 68),    # no_helmet / NO-Hardhat -> Bright Red
-    5: (59, 130, 246),   # Person -> Blue
-    7: (234, 179, 8),    # Safety Vest -> Yellow
-    4: (249, 115, 22),   # NO-Safety Vest -> Orange
-    1: (168, 85, 247),   # Mask -> Purple
-    3: (236, 72, 153),   # NO-Mask -> Pink
-    6: (20, 184, 166),   # Safety Cone -> Teal
-    8: (148, 163, 184),  # machinery -> Slate
-    9: (100, 116, 139),  # vehicle -> Gray
+    0: (34, 197, 94),    # helmet -> Bright Green
+    1: (239, 68, 68),    # no_helmet -> Bright Red
 }
 
 
@@ -113,8 +89,8 @@ def analyze_splits():
             for cid in present_classes:
                 images_with_class[s][cid] += 1
 
-            # Track images that contain helmet (0) or no_helmet (2) for visual sampling
-            if 0 in present_classes or 2 in present_classes:
+            # Track images that contain helmet (0) or no_helmet (1) for visual sampling
+            if 0 in present_classes or 1 in present_classes:
                 all_annotated_images.append((s, img_path, boxes, present_classes))
 
         split_stats[s] = {
@@ -133,11 +109,11 @@ def render_10_samples(candidates):
     random.seed(101)
 
     # Prefer validation and test single-frame images + clean train frames for crisp visual inspection
-    val_test = [c for c in candidates if c[0] in ("valid", "test") and (0 in c[3] or 2 in c[3])]
-    both_vt = [c for c in val_test if 0 in c[3] and 2 in c[3]]
-    no_h_vt = [c for c in val_test if 2 in c[3] and 0 not in c[3]]
-    h_vt = [c for c in val_test if 0 in c[3] and 2 not in c[3]]
-    train_both = [c for c in candidates if c[0] == "train" and 0 in c[3] and 2 in c[3]]
+    val_test = [c for c in candidates if c[0] in ("valid", "test") and (0 in c[3] or 1 in c[3])]
+    both_vt = [c for c in val_test if 0 in c[3] and 1 in c[3]]
+    no_h_vt = [c for c in val_test if 1 in c[3] and 0 not in c[3]]
+    h_vt = [c for c in val_test if 0 in c[3] and 1 not in c[3]]
+    train_both = [c for c in candidates if c[0] == "train" and 0 in c[3] and 1 in c[3]]
 
     selected = (
         random.sample(both_vt, min(3, len(both_vt)))
@@ -154,16 +130,16 @@ def render_10_samples(candidates):
         W, H = img.size
         draw = ImageDraw.Draw(img)
 
-        # Draw helmet (0) and no_helmet (2) prominently, and person (5) lightly
+        # Draw helmet (0) and no_helmet (1) prominently
         for cid, xc, yc, bw, bh in boxes:
             x1 = int((xc - bw / 2) * W)
             y1 = int((yc - bh / 2) * H)
             x2 = int((xc + bw / 2) * W)
             y2 = int((yc + bh / 2) * H)
             color = COLORS.get(cid, (200, 200, 200))
-            width = 3 if cid in (0, 2) else 1
+            width = 3 if cid in (0, 1) else 1
             draw.rectangle([x1, y1, x2, y2], outline=color, width=width)
-            if cid in (0, 2):
+            if cid in (0, 1):
                 tag = "helmet" if cid == 0 else "no_helmet"
                 tw = len(tag) * 7 + 8
                 ty1 = max(0, y1 - 16)
@@ -172,7 +148,7 @@ def render_10_samples(candidates):
 
         # Header banner with split and box summary
         n_h = sum(1 for b in boxes if b[0] == 0)
-        n_nh = sum(1 for b in boxes if b[0] == 2)
+        n_nh = sum(1 for b in boxes if b[0] == 1)
         header = f"#{idx} [{split_name}] helmet={n_h} | no_helmet={n_nh}"
         draw.rectangle([0, 0, W, 24], fill=(15, 23, 42))
         draw.text((8, 5), header, fill=(255, 255, 255))
@@ -208,7 +184,7 @@ def main():
         "grid_path": grid_path,
     }
 
-    out_json = ROOT / "dataset" / "dataset_stats.json"
+    out_json = ROOT / "data" / "explore_preview.json"
     out_json.write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))
 

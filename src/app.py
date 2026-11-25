@@ -397,6 +397,7 @@ def convert_to_browser_mp4(raw_mp4: Path) -> Path:
     try:
         subprocess.run(cmd, check=True, timeout=90)
         if h264_mp4.exists() and h264_mp4.stat().st_size > 0:
+            raw_mp4.unlink(missing_ok=True)
             return h264_mp4
     except Exception:
         pass
@@ -925,6 +926,11 @@ def build_app() -> gr.Blocks:
             outputs=[img_output, *shared_outputs],
         )
         img_input.change(
+            fn=process_image_mode,
+            inputs=[img_input, conf_slider, img_log_chk],
+            outputs=[img_output, *shared_outputs],
+        )
+        conf_slider.release(
             fn=process_image_mode,
             inputs=[img_input, conf_slider, img_log_chk],
             outputs=[img_output, *shared_outputs],

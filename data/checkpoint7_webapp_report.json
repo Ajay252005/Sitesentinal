@@ -21,7 +21,7 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "32.4 FPS (30.9 ms)",
+        "fps": "34.0 FPS (29.4 ms)",
         "compliance": "1 wearing helmet / 0 no-helmet"
       },
       "2_clear_no_helmet": {
@@ -36,7 +36,7 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "34.2 FPS (29.2 ms)",
+        "fps": "37.7 FPS (26.5 ms)",
         "compliance": "1 wearing helmet / 1 no-helmet"
       },
       "3_several_people_mixed": {
@@ -51,7 +51,7 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "34.1 FPS (29.3 ms)",
+        "fps": "28.9 FPS (34.6 ms)",
         "compliance": "4 wearing helmet / 2 no-helmet"
       },
       "4_dark_low_light": {
@@ -66,7 +66,7 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "43.4 FPS (23.0 ms)",
+        "fps": "38.4 FPS (26.0 ms)",
         "compliance": "0 wearing helmet / 0 no-helmet"
       },
       "5_tiny_64x64": {
@@ -81,7 +81,7 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "34.9 FPS (28.7 ms)",
+        "fps": "32.7 FPS (30.5 ms)",
         "compliance": "1 wearing helmet / 0 no-helmet"
       },
       "6_large_2560x1920": {
@@ -96,7 +96,7 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "5.9 FPS (170.8 ms)",
+        "fps": "5.1 FPS (197.8 ms)",
         "compliance": "4 wearing helmet / 2 no-helmet"
       }
     },
@@ -116,22 +116,22 @@
         10.0
       ],
       "playback_timing_preserved": true,
-      "fps": "25.6 FPS (Video E2E)"
+      "fps": "23.6 FPS (Video E2E)"
     },
     "second_video_starts_fresh_without_carryover": true,
     "long_video_60s_600frames": {
       "duration_sec": 60.0,
       "frames": 600,
-      "violations_confirmed": 7,
+      "violations_confirmed": 5,
       "expected_violations": 5,
-      "fps": "25.4 FPS (Video E2E)"
+      "fps": "21.8 FPS (Video E2E)"
     },
     "corrupted_video_handled_gracefully": true
   },
   "check4_webcam_mode": {
     "permission_denied_or_empty_stream_shows_clear_message": true,
     "live_stream_8_frames_triggers_alert": true,
-    "webcam_fps": "24.7 FPS (40.6 ms)"
+    "webcam_fps": "25.0 FPS (39.2 ms)"
   },
   "check5_and_6_controls_and_state": {
     "confidence_slider_response": {
