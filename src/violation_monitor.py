@@ -223,7 +223,11 @@ def run_violation_monitor(
             if (frame_idx - 1) % max(1, detect_every_n) == 0 or frame_idx == 1:
                 res = model.predict(source=frame, imgsz=imgsz, conf=conf_thresh, device=device, verbose=False)[0]
                 last_dets = extract_and_clean_detections(
-                    res, conf_thresh, cfg.same_head_iou_thresh
+                    res,
+                    conf_thresh,
+                    cfg.same_head_iou_thresh,
+                    frame_bgr=frame,
+                    enable_pose_webcam=is_webcam,
                 )
                 yolo_calls += 1
             helmets, no_helmets, conflicts = last_dets

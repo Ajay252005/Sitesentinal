@@ -14,8 +14,125 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import torch
+import torch.nn as nn
+import torchvision.models as tvm
+from ultralytics import YOLO
 
 ROOT = Path(__file__).resolve().parent.parent
+POSE_MODEL_PATH = ROOT / "models" / "yolov8n-pose.pt"
+VERIFIER_MODEL_PATH = ROOT / "models" / "headgear_verifier.pt"
+
+_POSE_INSTANCE: YOLO | None = None
+_VERIFIER_INSTANCE: nn.Module | None = None
+_VERIFIER_DEVICE: str = "cpu"
+_IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(1, 1, 3)
+_IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(1, 1, 3)
+
+
+def get_pose_estimator() -> YOLO | None:
+    """Lazy singleton loader for yolov8n-pose.pt (used for live webcam & close-up dynamic head tracking)."""
+    global _POSE_INSTANCE
+    if _POSE_INSTANCE is None and POSE_MODEL_PATH.exists():
+        _POSE_INSTANCE = YOLO(str(POSE_MODEL_PATH))
+    return _POSE_INSTANCE
+
+
+def get_headgear_verifier() -> tuple[nn.Module | None, str]:
+    """Lazy singleton loader for models/headgear_verifier.pt (0=helmet, 1=no_helmet_bare, 2=no_helmet_turban)."""
+    global _VERIFIER_INSTANCE, _VERIFIER_DEVICE
+    if _VERIFIER_INSTANCE is None and VERIFIER_MODEL_PATH.exists():
+        _VERIFIER_DEVICE = (
+            "cuda:0" if torch.cuda.is_available()
+            else ("mps" if hasattr(torch.backends, "mps") and torch.backends.mps.is_available() else "cpu")
+        )
+        ckpt = torch.load(str(VERIFIER_MODEL_PATH), map_location="cpu", weights_only=True)
+        model = tvm.mobilenet_v3_small(weights=None)
+        in_features = model.classifier[-1].in_features
+        model.classifier[-1] = nn.Linear(in_features, 3)
+        model.load_state_dict(ckpt["state_dict"])
+        model.to(_VERIFIER_DEVICE).eval()
+        _VERIFIER_INSTANCE = model
+    return _VERIFIER_INSTANCE, _VERIFIER_DEVICE
+
+
+def classify_head_crop(frame_bgr: np.ndarray, xyxy: tuple[int, int, int, int], pad_frac: float = 0.14) -> dict | None:
+    """
+    Run models/headgear_verifier.pt on a head box in frame_bgr.
+    Returns {'p_helmet': float, 'p_bare': float, 'p_turban': float, 'pred_cls': int}.
+    """
+    verifier, device = get_headgear_verifier()
+    if verifier is None or frame_bgr is None or frame_bgr.size == 0:
+        return None
+    H, W = frame_bgr.shape[:2]
+    x1, y1, x2, y2 = xyxy
+    bw, bh = x2 - x1, y2 - y1
+    if bw < 14 or bh < 14:
+        return None
+    px, py = int(bw * pad_frac), int(bh * pad_frac)
+    cx1, cy1 = max(0, x1 - px), max(0, y1 - py)
+    cx2, cy2 = min(W, x2 + px), min(H, y2 + py)
+    if (cx2 - cx1) < 14 or (cy2 - cy1) < 14:
+        return None
+    crop_rgb = cv2.cvtColor(frame_bgr[cy1:cy2, cx1:cx2], cv2.COLOR_BGR2RGB)
+    resized = cv2.resize(crop_rgb, (128, 128), interpolation=cv2.INTER_AREA)
+    norm = (resized.astype(np.float32) / 255.0 - _IMAGENET_MEAN) / _IMAGENET_STD
+    tensor = torch.from_numpy(norm.transpose(2, 0, 1)).unsqueeze(0).to(device)
+    with torch.no_grad():
+        logits = verifier(tensor)[0]
+        probs = torch.softmax(logits, dim=0).cpu().numpy()
+    return {
+        "p_helmet": float(probs[0]),
+        "p_bare": float(probs[1]),
+        "p_turban": float(probs[2]),
+        "pred_cls": int(np.argmax(probs)),
+    }
+
+
+def head_box_from_pose_keypoints(kpts_xy, kpts_conf, person_xyxy, img_w: int, img_h: int) -> tuple[int, int, int, int] | None:
+    """
+    Derive a tight dynamic head bounding box (hx1, hy1, hx2, hy2) from COCO pose facial & shoulder keypoints.
+    Works on close-up laptop webcams, moving subjects, and turbaned/bare heads at any distance.
+    """
+    px1, py1, px2, py2 = [float(v) for v in person_xyxy]
+    pw, ph = px2 - px1, py2 - py1
+    face_pts = [
+        (float(kpts_xy[i][0]), float(kpts_xy[i][1]))
+        for i in range(5)
+        if float(kpts_conf[i]) >= 0.20 and float(kpts_xy[i][0]) > 1.0
+    ]
+    sh_pts = [
+        (float(kpts_xy[i][0]), float(kpts_xy[i][1]))
+        for i in (5, 6)
+        if float(kpts_conf[i]) >= 0.20 and float(kpts_xy[i][0]) > 1.0
+    ]
+    if len(face_pts) >= 1:
+        fx = [p[0] for p in face_pts]
+        fy = [p[1] for p in face_pts]
+        cx = sum(fx) / len(fx)
+        cy = sum(fy) / len(fy)
+        span_x = (max(fx) - min(fx)) if len(face_pts) >= 2 else max(pw * 0.24, 28.0)
+        if sh_pts:
+            sh_y = min(p[1] for p in sh_pts)
+            head_h = max(span_x * 2.0, (sh_y - cy) * 1.85, ph * 0.22)
+        else:
+            head_h = max(span_x * 2.25, ph * 0.36)
+        head_w = max(span_x * 1.90, head_h * 0.84)
+        hx1 = int(max(0, cx - head_w * 0.53))
+        hx2 = int(min(img_w, cx + head_w * 0.53))
+        hy1 = int(max(0, min(fy) - head_h * 0.68))
+        hy2 = int(min(img_h, max(fy) + head_h * 0.44))
+        if (hx2 - hx1) >= 18 and (hy2 - hy1) >= 18:
+            return (hx1, hy1, hx2, hy2)
+    # Fallback when a close-up/medium person is detected by pose but their face is turned sideways/away
+    if pw >= img_w * 0.16 and ph >= img_h * 0.24:
+        hx1 = int(max(0, px1 + pw * 0.18))
+        hx2 = int(min(img_w, px2 - pw * 0.18))
+        hy1 = int(max(0, py1))
+        hy2 = int(min(img_h, py1 + min(ph * 0.52, (hx2 - hx1) * 1.25)))
+        if (hx2 - hx1) >= 20 and (hy2 - hy1) >= 20:
+            return (hx1, hy1, hx2, hy2)
+    return None
 
 # ==============================================================================
 # CENTRALIZED VIOLATION SETTINGS (Change thresholds & cooldown in one place)
@@ -94,10 +211,19 @@ def extract_and_clean_detections(
     result,
     conf_thresh: float = DEFAULT_CONF_THRESHOLD,
     same_head_iou_thresh: float = DEFAULT_SAME_HEAD_IOU_THRESH,
+    frame_bgr: np.ndarray | None = None,
+    enable_pose_webcam: bool = False,
 ) -> tuple[list[dict], list[dict], int]:
-    """Extract helmet (0) and no_helmet (1) boxes above conf_thresh and resolve same-head overlaps."""
+    """
+    Extract helmet (0) and no_helmet (1) boxes above conf_thresh, resolve same-head overlaps,
+    verify candidate helmet boxes against models/headgear_verifier.pt so turbans/cloth wraps/bare heads
+    are never counted as helmets, and (when frame_bgr is provided) use yolov8n-pose.pt to track
+    close-up or dynamically moving live webcam heads that fall outside YOLO's distant-worker scale prior.
+    """
     helmets = []
     no_helmets = []
+    H, W = frame_bgr.shape[:2] if (frame_bgr is not None and frame_bgr.ndim >= 2) else (640, 640)
+
     if result.boxes is not None:
         for box in result.boxes:
             cid = int(box.cls[0].item())
@@ -107,10 +233,129 @@ def extract_and_clean_detections(
             x1, y1, x2, y2 = [int(v) for v in box.xyxy[0].tolist()]
             item = {"cid": cid, "conf": conf, "xyxy": (x1, y1, x2, y2)}
             if cid == 0:
+                # Verify candidate helmet against Headgear & Turban Verifier if frame_bgr is available
+                if frame_bgr is not None:
+                    v_res = classify_head_crop(frame_bgr, (x1, y1, x2, y2), pad_frac=0.14)
+                    box_scale = max((x2 - x1) / max(1, W), (y2 - y1) / max(1, H))
+                    if v_res is not None:
+                        # 1) If verifier identifies a turban (dastar/pagri/cloth wrap), flip to no_helmet
+                        # 2) If verifier strongly identifies a bare head on a medium/large or low-conf box, flip to no_helmet
+                        is_turban = v_res["p_turban"] >= 0.45 and v_res["p_turban"] > v_res["p_helmet"]
+                        is_false_bare_helmet = (
+                            v_res["p_bare"] >= 0.72
+                            and v_res["p_helmet"] < 0.22
+                            and (conf < 0.62 or box_scale >= 0.14)
+                        )
+                        if is_turban or is_false_bare_helmet:
+                            new_conf = round(max(conf, v_res["p_turban"] if is_turban else v_res["p_bare"]), 4)
+                            no_helmets.append({"cid": 1, "conf": new_conf, "xyxy": (x1, y1, x2, y2)})
+                            continue
                 helmets.append(item)
             else:
                 no_helmets.append(item)
-    return deduplicate_same_person_boxes(helmets, no_helmets, same_head_iou_thresh)
+
+    helmets, no_helmets, conflicts = deduplicate_same_person_boxes(helmets, no_helmets, same_head_iou_thresh)
+
+    # Dynamic Pose Head Localization & Turban Check:
+    # Run when enable_pose_webcam=True (Live Webcam / CLI stream / single image) OR when YOLO found 0 boxes
+    # on a frame that may contain a close-up person or turban portrait.
+    should_run_pose = frame_bgr is not None and (
+        enable_pose_webcam
+        or (len(helmets) == 0 and len(no_helmets) == 0)
+        or any(max((b["xyxy"][2] - b["xyxy"][0]) / max(1, W), (b["xyxy"][3] - b["xyxy"][1]) / max(1, H)) >= 0.13 for b in helmets)
+    )
+    if should_run_pose:
+        pose_model = get_pose_estimator()
+        if pose_model is not None:
+            pr = pose_model.predict(source=frame_bgr, imgsz=640, conf=0.20, verbose=False)[0]
+            candidate_pose_heads: list[tuple[tuple[int, int, int, int], float]] = []
+            if pr.keypoints is not None and pr.boxes is not None and len(pr.boxes) > 0:
+                for idx in range(len(pr.boxes)):
+                    p_conf = float(pr.boxes.conf[idx].item())
+                    if p_conf < 0.20:
+                        continue
+                    hb = head_box_from_pose_keypoints(
+                        pr.keypoints.xy[idx],
+                        pr.keypoints.conf[idx],
+                        pr.boxes.xyxy[idx].tolist(),
+                        W,
+                        H,
+                    )
+                    if hb is not None:
+                        candidate_pose_heads.append((hb, p_conf))
+
+            # Extreme close-up webcam fallback: if a user's face fills the webcam frame so closely that 1x pose
+            # finds no keypoints, run a 0.40x zoomed-out padded pass and map head coordinates back to native frame.
+            if not candidate_pose_heads and enable_pose_webcam and len(helmets) == 0 and len(no_helmets) == 0 and min(W, H) >= 180:
+                sf = 0.40
+                cw, ch = max(64, int(W * sf)), max(64, int(H * sf))
+                small = cv2.resize(frame_bgr, (cw, ch))
+                canvas = np.full((H, W, 3), 114, dtype=np.uint8)
+                ox, oy = (W - cw) // 2, (H - ch) // 2
+                canvas[oy : oy + ch, ox : ox + cw] = small
+                pr_z = pose_model.predict(source=canvas, imgsz=640, conf=0.18, verbose=False)[0]
+                if pr_z.keypoints is not None and pr_z.boxes is not None and len(pr_z.boxes) > 0:
+                    for idx in range(len(pr_z.boxes)):
+                        p_conf = float(pr_z.boxes.conf[idx].item())
+                        hb_z = head_box_from_pose_keypoints(
+                            pr_z.keypoints.xy[idx],
+                            pr_z.keypoints.conf[idx],
+                            pr_z.boxes.xyxy[idx].tolist(),
+                            W,
+                            H,
+                        )
+                        if hb_z is not None:
+                            ux1 = int(np.clip((hb_z[0] - ox) / sf, 0, W))
+                            uy1 = int(np.clip((hb_z[1] - oy) / sf, 0, H))
+                            ux2 = int(np.clip((hb_z[2] - ox) / sf, 0, W))
+                            uy2 = int(np.clip((hb_z[3] - oy) / sf, 0, H))
+                            if (ux2 - ux1) >= 20 and (uy2 - uy1) >= 20:
+                                candidate_pose_heads.append(((ux1, uy1, ux2, uy2), p_conf))
+
+            for hb, p_conf in candidate_pose_heads:
+                    # Check if this pose head overlaps any existing helmet or no_helmet box
+                    matched_nh = any(compute_box_iou(hb, b["xyxy"]) >= 0.20 for b in no_helmets)
+                    if matched_nh:
+                        continue
+
+                    overlapping_h_idx = None
+                    best_h_iou = 0.0
+                    for h_i, h_box in enumerate(helmets):
+                        iou = compute_box_iou(hb, h_box["xyxy"])
+                        # Also check if YOLO box center lies inside pose head box (e.g. YOLO boxed top dome of a turban)
+                        hcx = 0.5 * (h_box["xyxy"][0] + h_box["xyxy"][2])
+                        hcy = 0.5 * (h_box["xyxy"][1] + h_box["xyxy"][3])
+                        center_inside = (hb[0] <= hcx <= hb[2]) and (hb[1] <= hcy <= hb[3])
+                        if iou >= 0.20 or center_inside:
+                            if iou >= best_h_iou:
+                                best_h_iou = iou
+                                overlapping_h_idx = h_i
+
+                    v_pose = classify_head_crop(frame_bgr, hb, pad_frac=0.08)
+                    if overlapping_h_idx is not None:
+                        # A YOLO helmet box overlaps this person's head: double-check full pose head (crown + forehead/temples)
+                        if v_pose is not None and (
+                            (v_pose["p_turban"] >= 0.42 and v_pose["p_turban"] > v_pose["p_helmet"])
+                            or (v_pose["p_bare"] >= 0.78 and v_pose["p_helmet"] < 0.18 and helmets[overlapping_h_idx]["conf"] < 0.65)
+                        ):
+                            old_h = helmets.pop(overlapping_h_idx)
+                            nh_conf = round(max(old_h["conf"], v_pose["p_turban"], v_pose["p_bare"]), 4)
+                            no_helmets.append({"cid": 1, "conf": nh_conf, "xyxy": hb})
+                            conflicts += 1
+                    else:
+                        # YOLO missed this person's head altogether (e.g. close-up webcam user or dynamic moving person
+                        # or close-up turban portrait like Sikh_wearing_turban.jpg).
+                        # Since YOLO already has a 24:1 large-box helmet prior and STILL did not detect a helmet here,
+                        # require very high verifier certainty (>=0.92) before calling a YOLO-missed head a helmet.
+                        head_scale = max((hb[2] - hb[0]) / max(1, W), (hb[3] - hb[1]) / max(1, H))
+                        if head_scale >= 0.045 and v_pose is not None:
+                            if v_pose["p_helmet"] >= 0.92 and v_pose["p_turban"] < 0.05:
+                                helmets.append({"cid": 0, "conf": round(v_pose["p_helmet"], 4), "xyxy": hb})
+                            else:
+                                nh_c = round(max(0.62, v_pose["p_turban"] + v_pose["p_bare"], p_conf * 0.88), 4)
+                                no_helmets.append({"cid": 1, "conf": min(0.98, nh_c), "xyxy": hb})
+
+    return helmets, no_helmets, conflicts
 
 
 @dataclass
@@ -196,7 +441,12 @@ class ViolationEngine:
             self.consecutive_no_helmet += 1
             self.consecutive_clear = 0
         else:
-            self.consecutive_no_helmet = 0
+            # On live_webcam, if a rapid head movement causes a 1-frame motion dropout (n_helmet == 0 and n_no_helmet == 0),
+            # decay the streak gracefully by 1 instead of wiping it to 0; if a helmet is seen, reset to 0 immediately.
+            if self.source_name == "live_webcam" and n_helmet == 0 and self.consecutive_no_helmet > 0:
+                self.consecutive_no_helmet = max(0, self.consecutive_no_helmet - 1)
+            else:
+                self.consecutive_no_helmet = 0
             self.consecutive_clear += 1
             if self.consecutive_clear >= self.config.reset_clear_frames:
                 self.episode_active = False

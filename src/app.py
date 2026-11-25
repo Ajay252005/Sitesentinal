@@ -292,7 +292,12 @@ def process_image_mode(
     frame_bgr = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
 
     res = model.predict(source=frame_bgr, imgsz=_clean_imgsz(imgsz), conf=float(conf_thresh), device=device, verbose=False)[0]
-    helmets, no_helmets, _ = extract_and_clean_detections(res, float(conf_thresh))
+    helmets, no_helmets, _ = extract_and_clean_detections(
+        res,
+        float(conf_thresh),
+        frame_bgr=frame_bgr,
+        enable_pose_webcam=True,
+    )
 
     n_h = len(helmets)
     n_nh = len(no_helmets)
@@ -523,7 +528,13 @@ def process_video_mode(
 
             if (frame_idx - 1) % detect_every_n == 0:
                 res = model.predict(source=frame, imgsz=imgsz, conf=float(conf_thresh), device=device, verbose=False)[0]
-                last_dets = extract_and_clean_detections(res, float(conf_thresh), cfg.same_head_iou_thresh)
+                last_dets = extract_and_clean_detections(
+                    res,
+                    float(conf_thresh),
+                    cfg.same_head_iou_thresh,
+                    frame_bgr=frame,
+                    enable_pose_webcam=False,
+                )
                 yolo_calls += 1
             helmets, no_helmets, conflicts = last_dets
 
@@ -624,10 +635,16 @@ def process_webcam_stream(
     _WEBCAM_FRAME_IDX += 1
     frame_bgr = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
 
-    res = None
-    if (_WEBCAM_FRAME_IDX - 1) % detect_every_n == 0 or _WEBCAM_LAST_DETS is None:
-        res = model.predict(source=frame_bgr, imgsz=imgsz, conf=float(conf_thresh), device=device, verbose=False)[0]
-        _WEBCAM_LAST_DETS = extract_and_clean_detections(res, float(conf_thresh), engine.config.same_head_iou_thresh)
+    # Always run live detection + pose head tracking + turban verification on EVERY webcam frame
+    # (never skip frames on live webcam so moving subjects are tracked smoothly without static box lag!)
+    res = model.predict(source=frame_bgr, imgsz=imgsz, conf=float(conf_thresh), device=device, verbose=False)[0]
+    _WEBCAM_LAST_DETS = extract_and_clean_detections(
+        res,
+        float(conf_thresh),
+        engine.config.same_head_iou_thresh,
+        frame_bgr=frame_bgr,
+        enable_pose_webcam=True,
+    )
     helmets, no_helmets, conflicts = _WEBCAM_LAST_DETS
 
     n_h = len(helmets)
@@ -943,12 +960,22 @@ def build_app() -> gr.Blocks:
             outputs=[vid_output, *shared_outputs],
         )
 
-        # Wire Live Webcam Streaming Mode
+        # Wire Live Webcam Streaming Mode (fast 0.12s stream interval, always_last frame drop-old-queue,
+        # hidden progress spinner so the live video stream never freezes, plus .change() for snapshots)
         webcam_inputs = [webcam_input, conf_slider, confirm_slider, cooldown_slider, imgsz_dropdown, skip_slider]
         webcam_input.stream(
             fn=process_webcam_stream,
             inputs=webcam_inputs,
             outputs=[webcam_output, *shared_outputs],
+            stream_every=0.12,
+            trigger_mode="always_last",
+            show_progress="hidden",
+        )
+        webcam_input.change(
+            fn=process_webcam_stream,
+            inputs=webcam_inputs,
+            outputs=[webcam_output, *shared_outputs],
+            show_progress="hidden",
         )
         webcam_snap_btn.click(
             fn=process_webcam_stream,

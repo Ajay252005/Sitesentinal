@@ -26,6 +26,8 @@ import numpy as np
 import torch
 from ultralytics import YOLO
 
+from violation_logic import extract_and_clean_detections
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MODEL = ROOT / "models" / "best.pt"
 
@@ -69,39 +71,35 @@ def annotate_frame(
     annotated = frame.copy()
     H, W = annotated.shape[:2]
 
-    n_helmet = 0
-    n_no_helmet = 0
+    helmets, no_helmets, _ = extract_and_clean_detections(
+        result,
+        conf_thresh=conf_thresh,
+        frame_bgr=frame,
+        enable_pose_webcam=True,
+    )
+    n_helmet = len(helmets)
+    n_no_helmet = len(no_helmets)
 
-    if result.boxes is not None:
-        for box in result.boxes:
-            cid = int(box.cls[0].item())
-            conf = float(box.conf[0].item())
-            if conf < conf_thresh:
-                continue
-            x1, y1, x2, y2 = [int(v) for v in box.xyxy[0].tolist()]
-            is_helmet = cid == 0
-            color = COLOR_HELMET if is_helmet else COLOR_NO_HELMET
-            label_text = f"{'helmet' if is_helmet else 'no_helmet'} {conf:.2f}"
+    for det in helmets + no_helmets:
+        x1, y1, x2, y2 = det["xyxy"]
+        is_helmet = det["cid"] == 0
+        color = COLOR_HELMET if is_helmet else COLOR_NO_HELMET
+        label_text = f"{'helmet' if is_helmet else 'no_helmet'} {det['conf']:.2f}"
 
-            if is_helmet:
-                n_helmet += 1
-            else:
-                n_no_helmet += 1
-
-            cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
-            (tw, th), _ = cv2.getTextSize(label_text, cv2.FONT_HERSHEY_SIMPLEX, 0.52, 1)
-            ty1 = max(0, y1 - th - 8)
-            cv2.rectangle(annotated, (x1, ty1), (x1 + tw + 8, ty1 + th + 8), color, -1)
-            cv2.putText(
-                annotated,
-                label_text,
-                (x1 + 4, ty1 + th + 2),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.52,
-                COLOR_TEXT,
-                1,
-                cv2.LINE_AA,
-            )
+        cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
+        (tw, th), _ = cv2.getTextSize(label_text, cv2.FONT_HERSHEY_SIMPLEX, 0.52, 1)
+        ty1 = max(0, y1 - th - 8)
+        cv2.rectangle(annotated, (x1, ty1), (x1 + tw + 8, ty1 + th + 8), color, -1)
+        cv2.putText(
+            annotated,
+            label_text,
+            (x1 + 4, ty1 + th + 2),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.52,
+            COLOR_TEXT,
+            1,
+            cv2.LINE_AA,
+        )
 
     # Top HUD Banner
     banner_h = 64 if condition_label else 44

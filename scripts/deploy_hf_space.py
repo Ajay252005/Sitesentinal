@@ -34,6 +34,8 @@ FILES = [
     "src/violation_monitor.py",
     "models/best.pt",
     "models/best.onnx",
+    "models/yolov8n-pose.pt",
+    "models/headgear_verifier.pt",
 ]
 GLOBS = ["assets/samples/*.jpg", "assets/violation_test_set/*.mp4"]
 

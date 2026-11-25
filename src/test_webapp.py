@@ -109,8 +109,9 @@ def check_point2_image_mode() -> tuple[dict, np.ndarray]:
 
     # Verify parity with Checkpoint 5 script on p_multi
     model, device = get_model()
-    raw_res = model.predict(source=cv2.imread(str(p_multi)), imgsz=640, conf=0.35, device=device, verbose=False)[0]
-    h_cp5, nh_cp5, _ = extract_and_clean_detections(raw_res, 0.35)
+    p_multi_bgr = cv2.imread(str(p_multi))
+    raw_res = model.predict(source=p_multi_bgr, imgsz=640, conf=0.35, device=device, verbose=False)[0]
+    h_cp5, nh_cp5, _ = extract_and_clean_detections(raw_res, 0.35, frame_bgr=p_multi_bgr, enable_pose_webcam=True)
     cp5_summary = f"{len(h_cp5)} wearing helmet / {len(nh_cp5)} no-helmet"
     parity_ok = results["3_several_people_mixed"]["compliance"] == cp5_summary
 
