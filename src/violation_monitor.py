@@ -63,19 +63,9 @@ def render_violation_hud(
     """Draw bounding boxes, live counters, streak progress, and red violation warning on frame."""
     annotated = frame.copy()
     H, W = annotated.shape[:2]
-
-    for det in helmets + no_helmets:
-        x1, y1, x2, y2 = det["xyxy"]
-        is_h = det["cid"] == 0
-        color = COLOR_HELMET if is_h else COLOR_NO_HELMET
-        label = f"{'helmet' if is_h else 'no_helmet'} {det['conf']:.2f}"
-        cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
-        (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.52, 1)
-        ty1 = max(0, y1 - th - 8)
-        cv2.rectangle(annotated, (x1, ty1), (x1 + tw + 8, ty1 + th + 8), color, -1)
-        cv2.putText(annotated, label, (x1 + 4, ty1 + th + 2), cv2.FONT_HERSHEY_SIMPLEX, 0.52, COLOR_WHITE, 1, cv2.LINE_AA)
-
     hud_h = 68
+
+    # 1. Draw Top Dark HUD Bar first so bounding-box labels drawn after are never dimmed or hidden underneath it
     overlay = annotated.copy()
     cv2.rectangle(overlay, (0, 0), (W, hud_h), COLOR_HUD_BG, -1)
     cv2.addWeighted(overlay, 0.86, annotated, 0.14, 0, annotated)
@@ -107,14 +97,37 @@ def render_violation_hud(
 
     req_f = engine.config.confirm_frames
     streak_capped = min(engine.consecutive_no_helmet, req_f)
-    info_str = (
-        f"FPS: {e2e_fps:.1f} | Frame: {frame_idx} | "
-        f"Streak: {streak_capped}/{req_f}f "
-        f"(raw:{engine.consecutive_no_helmet}f) | Cooldown: {engine.cooldown_remaining}f"
-    )
-    info_col = COLOR_WARN_STREAK if engine.consecutive_no_helmet > 0 else COLOR_FPS
+    if engine.source_name == "live_webcam":
+        live_state = "VIOLATION ACTIVE" if no_helmets else ("PPE COMPLIANT" if helmets else "SCANNING")
+        info_str = (
+            f"FPS: {e2e_fps:.1f} | Frame: #{frame_idx} | "
+            f"Cadence: 1.0s Live Scan | Status: {live_state}"
+        )
+    else:
+        info_str = (
+            f"FPS: {e2e_fps:.1f} | Frame: {frame_idx} | "
+            f"Streak: {streak_capped}/{req_f}f "
+            f"(raw:{engine.consecutive_no_helmet}f) | Cooldown: {engine.cooldown_remaining}f"
+        )
+    info_col = COLOR_WARN_STREAK if len(no_helmets) > 0 or engine.consecutive_no_helmet > 0 else COLOR_FPS
     cv2.putText(annotated, info_str, (12, 54), cv2.FONT_HERSHEY_SIMPLEX, 0.50, info_col, 1, cv2.LINE_AA)
 
+    # 2. Draw Bounding Boxes & Crisp Labels (if a box top edge is inside the top HUD bar, place label inside the box)
+    for det in helmets + no_helmets:
+        x1, y1, x2, y2 = det["xyxy"]
+        is_h = det["cid"] == 0
+        color = COLOR_HELMET if is_h else COLOR_NO_HELMET
+        label = f"{'helmet' if is_h else 'no_helmet'} {det['conf']:.2f}"
+        cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
+        (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.52, 1)
+        ty1 = y1 - th - 8
+        if ty1 < hud_h + 2:
+            ty1 = max(hud_h + 2, y1 + 4)
+        lx2 = min(W - 2, x1 + tw + 8)
+        cv2.rectangle(annotated, (x1, ty1), (lx2, ty1 + th + 8), color, -1)
+        cv2.putText(annotated, label, (x1 + 4, ty1 + th + 2), cv2.FONT_HERSHEY_SIMPLEX, 0.52, COLOR_WHITE, 1, cv2.LINE_AA)
+
+    # 3. Draw Bottom Red Alert Banner when a violation is confirmed
     if triggered_now or engine.alert_banner_remaining > 0:
         cv2.rectangle(annotated, (0, 0), (W - 1, H - 1), COLOR_ALERT_BORDER, 8)
         b_top = H - 56
@@ -122,10 +135,16 @@ def render_violation_hud(
         cv2.rectangle(alert_ov, (0, b_top), (W, H), COLOR_ALERT_BG, -1)
         cv2.addWeighted(alert_ov, 0.90, annotated, 0.10, 0, annotated)
 
-        alert_msg = (
-            f"ALERT: VIOLATION #{engine.last_alert_id} CONFIRMED "
-            f"({req_f} CONSECUTIVE FRAMES) - PHOTO & CSV LOGGED"
-        )
+        if engine.source_name == "live_webcam":
+            alert_msg = (
+                f"ALERT: VIOLATION #{engine.last_alert_id} CONFIRMED "
+                f"(1s LIVE WEBCAM SCAN) - PHOTO & CSV LOGGED"
+            )
+        else:
+            alert_msg = (
+                f"ALERT: VIOLATION #{engine.last_alert_id} CONFIRMED "
+                f"({req_f} CONSECUTIVE FRAMES) - PHOTO & CSV LOGGED"
+            )
         cv2.putText(
             annotated,
             alert_msg,
@@ -228,6 +247,8 @@ def run_violation_monitor(
                     cfg.same_head_iou_thresh,
                     frame_bgr=frame,
                     enable_pose_webcam=is_webcam,
+                    detector_model=model,
+                    detector_device=device,
                 )
                 yolo_calls += 1
             helmets, no_helmets, conflicts = last_dets

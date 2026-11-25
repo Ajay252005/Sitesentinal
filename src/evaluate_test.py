@@ -126,6 +126,8 @@ def evaluate_all_3_models_on_test():
         ),
     ]
 
+    import torch
+    eval_device = "0" if torch.cuda.is_available() else ("mps" if hasattr(torch.backends, "mps") and torch.backends.mps.is_available() else "cpu")
     test_results = {}
     for key, pt_path, title, arch, epochs, pre, imgsz in runs:
         model = YOLO(str(pt_path))
@@ -135,7 +137,7 @@ def evaluate_all_3_models_on_test():
             split="test",
             imgsz=imgsz,
             batch=32,
-            device="mps",
+            device=eval_device,
             project=str(RUNS_DIR),
             name=eval_name,
             exist_ok=True,

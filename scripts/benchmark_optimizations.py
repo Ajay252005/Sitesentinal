@@ -31,6 +31,7 @@ Usage:
 import argparse
 import json
 import platform
+import shutil
 import statistics
 import subprocess
 import sys
@@ -138,6 +139,7 @@ def run_pipeline(model, device: str, imgsz: int, skip: int) -> dict:
         cap.release()
         writer.release()
     total = time.perf_counter() - t_start
+    shutil.rmtree(tmp, ignore_errors=True)
     mean_ms = statistics.mean(infer_ms)
     return {
         "frames": frames,
@@ -313,6 +315,7 @@ def violation() -> list[dict]:
             }
             results.append(row)
             print(f"[violation] {kind} {imgsz} skip={skip}: TP={tp} FN={fn} FP={fp} {per_video}", flush=True)
+    shutil.rmtree(tmp, ignore_errors=True)
     return results
 
 

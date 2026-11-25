@@ -169,6 +169,7 @@ _WEBCAM_ENGINE: ViolationEngine | None = None
 _WEBCAM_FRAME_IDX: int = 0
 _WEBCAM_FPS_EMA: float = 24.0
 _WEBCAM_LAST_DETS: tuple[list, list, int] | None = None
+_WEBCAM_SESSION_START_TS: float = 0.0
 _WEBCAM_FIRST_VIOL_TS: float = 0.0
 _WEBCAM_LAST_ALERT_TS: float = 0.0
 _WEBCAM_LAST_SCAN_TS: float = 0.0
@@ -719,7 +720,7 @@ def process_webcam_stream(
     - Caches the CSV DataFrame and Evidence Gallery in memory between violation triggers to eliminate per-frame disk I/O lag.
     """
     global _WEBCAM_FRAME_IDX, _WEBCAM_FPS_EMA, _WEBCAM_LAST_DETS
-    global _WEBCAM_FIRST_VIOL_TS, _WEBCAM_LAST_ALERT_TS, _WEBCAM_LAST_SCAN_TS, _WEBCAM_SCAN_SEC_COUNT
+    global _WEBCAM_SESSION_START_TS, _WEBCAM_FIRST_VIOL_TS, _WEBCAM_LAST_ALERT_TS, _WEBCAM_LAST_SCAN_TS, _WEBCAM_SCAN_SEC_COUNT
     global _WEBCAM_CACHED_DF, _WEBCAM_CACHED_GALLERY
 
     imgsz = _clean_imgsz(imgsz)
@@ -745,7 +746,10 @@ def process_webcam_stream(
     engine = get_webcam_engine(conf_thresh, confirm_frames, cooldown_frames)
 
     t0 = time.perf_counter()
+    if _WEBCAM_FRAME_IDX == 0 or _WEBCAM_SESSION_START_TS == 0.0:
+        _WEBCAM_SESSION_START_TS = t0
     _WEBCAM_FRAME_IDX += 1
+    session_elapsed_sec = round(max(0.0, t0 - _WEBCAM_SESSION_START_TS), 2)
 
     # Downscale oversized browser webcam frames (e.g. 1920x1440) to 768px max dimension so inference + WebSocket transfer
     # runs at high throughput with sub-second response
@@ -785,6 +789,7 @@ def process_webcam_stream(
         _WEBCAM_SCAN_SEC_COUNT += 1
         _WEBCAM_LAST_SCAN_TS = now_ts
 
+    force_1s_confirm = False
     if n_nh > 0:
         if _WEBCAM_FIRST_VIOL_TS == 0.0:
             _WEBCAM_FIRST_VIOL_TS = now_ts
@@ -792,7 +797,7 @@ def process_webcam_stream(
         # Confirm immediately once 1.0 second of wall-clock time has elapsed with no_helmet in the live webcam!
         # (Wait at least 0.90s so rapid synthetic unit test loops of 8 frames in <0.25s still test frame-based confirmation.)
         if viol_elapsed_sec >= 0.90 and engine.consecutive_no_helmet >= 1:
-            engine.consecutive_no_helmet = max(engine.consecutive_no_helmet, int(confirm_frames) - 1)
+            force_1s_confirm = True
             if (now_ts - _WEBCAM_LAST_ALERT_TS) >= 1.0:
                 engine.cooldown_remaining = 0
     else:
@@ -805,24 +810,34 @@ def process_webcam_stream(
             if (now_ts - _WEBCAM_LAST_ALERT_TS) >= 1.0:
                 engine.cooldown_remaining = 0
 
-    triggered = engine.step(_WEBCAM_FRAME_IDX, round(now_ts, 2), n_h, n_nh, max_nh_conf, conflicts)
+    triggered = engine.step(
+        _WEBCAM_FRAME_IDX,
+        session_elapsed_sec,
+        n_h,
+        n_nh,
+        max_nh_conf,
+        conflicts,
+        force_confirm=force_1s_confirm,
+    )
     annotated_bgr = render_violation_hud(frame_bgr, helmets, no_helmets, engine, _WEBCAM_FPS_EMA, _WEBCAM_FRAME_IDX, triggered)
 
-    # Draw 1-Second Live Scan Heartbeat pill on bottom-right of webcam feed
+    # Draw 1-Second Live Scan Heartbeat pill on bottom-right, positioned above the red alert banner when active
     h_out, w_out = annotated_bgr.shape[:2]
     scan_state = "HELMET DETECTED" if n_h > 0 and n_nh == 0 else ("NO HELMET (VIOLATION)" if n_nh > 0 else "SCANNING...")
     scan_col = (60, 180, 40) if (n_h > 0 and n_nh == 0) else ((45, 45, 225) if n_nh > 0 else (180, 130, 40))
     pill_txt = f"1s LIVE SCAN #{_WEBCAM_SCAN_SEC_COUNT}: {scan_state}"
-    (ptw, pth), _ = cv2.getTextSize(pill_txt, cv2.FONT_HERSHEY_SIMPLEX, 0.50, 1)
+    (ptw, pth), _ = cv2.getTextSize(pill_txt, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 1)
+    bottom_offset = 62 if (triggered or engine.alert_banner_remaining > 0) else 8
     px1 = max(8, w_out - ptw - 24)
-    py1 = max(8, h_out - pth - 22)
-    cv2.rectangle(annotated_bgr, (px1, py1), (w_out - 8, h_out - 8), scan_col, -1)
+    py2 = max(pth + 24, h_out - bottom_offset)
+    py1 = max(8, py2 - pth - 14)
+    cv2.rectangle(annotated_bgr, (px1, py1), (w_out - 8, py2), scan_col, -1)
     cv2.putText(
         annotated_bgr,
         pill_txt,
-        (px1 + 8, h_out - 14),
+        (px1 + 8, py2 - 6),
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.50,
+        0.48,
         (255, 255, 255),
         1,
         cv2.LINE_AA,
@@ -830,7 +845,7 @@ def process_webcam_stream(
 
     if triggered:
         _WEBCAM_LAST_ALERT_TS = now_ts
-        engine.log_violation(annotated_bgr, _WEBCAM_FRAME_IDX, round(now_ts, 2), n_h, n_nh, max_nh_conf)
+        engine.log_violation(annotated_bgr, _WEBCAM_FRAME_IDX, session_elapsed_sec, n_h, n_nh, max_nh_conf)
         _WEBCAM_CACHED_DF = load_violation_log_df()
         _WEBCAM_CACHED_GALLERY = load_evidence_gallery()
 
@@ -871,10 +886,11 @@ def process_webcam_stream(
 def on_mode_tab_switch(mode_name: str):
     """Reset per-run display counters cleanly when switching between Image, Video, and Webcam tabs."""
     global _WEBCAM_ENGINE, _WEBCAM_FRAME_IDX, _WEBCAM_LAST_DETS
-    global _WEBCAM_FIRST_VIOL_TS, _WEBCAM_LAST_ALERT_TS, _WEBCAM_LAST_SCAN_TS, _WEBCAM_SCAN_SEC_COUNT
+    global _WEBCAM_SESSION_START_TS, _WEBCAM_FIRST_VIOL_TS, _WEBCAM_LAST_ALERT_TS, _WEBCAM_LAST_SCAN_TS, _WEBCAM_SCAN_SEC_COUNT
     _WEBCAM_ENGINE = None
     _WEBCAM_FRAME_IDX = 0
     _WEBCAM_LAST_DETS = None
+    _WEBCAM_SESSION_START_TS = 0.0
     _WEBCAM_FIRST_VIOL_TS = 0.0
     _WEBCAM_LAST_ALERT_TS = 0.0
     _WEBCAM_LAST_SCAN_TS = 0.0
@@ -898,10 +914,11 @@ def on_mode_tab_switch(mode_name: str):
 def clear_all_logs():
     """Reset the CSV violation log, evidence photos, and live webcam streak counter."""
     global _WEBCAM_ENGINE, _WEBCAM_FRAME_IDX, _WEBCAM_LAST_DETS
-    global _WEBCAM_FIRST_VIOL_TS, _WEBCAM_LAST_ALERT_TS, _WEBCAM_LAST_SCAN_TS, _WEBCAM_SCAN_SEC_COUNT
+    global _WEBCAM_SESSION_START_TS, _WEBCAM_FIRST_VIOL_TS, _WEBCAM_LAST_ALERT_TS, _WEBCAM_LAST_SCAN_TS, _WEBCAM_SCAN_SEC_COUNT
     _WEBCAM_ENGINE = None
     _WEBCAM_FRAME_IDX = 0
     _WEBCAM_LAST_DETS = None
+    _WEBCAM_SESSION_START_TS = 0.0
     _WEBCAM_FIRST_VIOL_TS = 0.0
     _WEBCAM_LAST_ALERT_TS = 0.0
     _WEBCAM_LAST_SCAN_TS = 0.0
@@ -1500,7 +1517,9 @@ def build_app() -> gr.Blocks:
                                 label="Real-Time Annotated Telemetry Output (1-Second Detection Cycle)",
                                 height=390,
                             )
-                        webcam_snap_btn = gr.Button("📸 Run Instant Audit on Current Camera Frame", variant="secondary")
+                        with gr.Row():
+                            webcam_snap_btn = gr.Button("📸 Run Instant Audit on Current Camera Frame", variant="primary")
+                            webcam_reset_btn = gr.Button("🔄 Reset Camera Session Counter", variant="secondary")
 
                 with gr.Accordion("🛡️ Enterprise Operating Envelope, Headgear Policy & Technical Specs", open=False):
                     gr.Markdown(
@@ -1683,8 +1702,9 @@ def build_app() -> gr.Blocks:
             outputs=[webcam_output, *shared_outputs],
         )
 
-        # Reset per-run counters when switching tabs so nothing sticks from previous mode
+        # Reset per-run counters when switching tabs or clicking Reset Camera Session
         reset_outputs = [fps_box, total_violations_box, compliant_box, status_banner]
+        webcam_reset_btn.click(fn=lambda: on_mode_tab_switch("Live Camera Telemetry (Fresh Session)"), inputs=[], outputs=reset_outputs)
         tab_img.select(fn=lambda: on_mode_tab_switch("Photo Compliance Audit"), inputs=[], outputs=reset_outputs)
         tab_vid.select(fn=lambda: on_mode_tab_switch("Video Stream Monitor"), inputs=[], outputs=reset_outputs)
         tab_cam.select(fn=lambda: on_mode_tab_switch("Live Camera Telemetry"), inputs=[], outputs=reset_outputs)

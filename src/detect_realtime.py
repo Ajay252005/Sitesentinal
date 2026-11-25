@@ -66,6 +66,8 @@ def annotate_frame(
     infer_ms: float,
     conf_thresh: float,
     condition_label: str = "",
+    detector_model: YOLO | None = None,
+    detector_device: str | None = None,
 ) -> tuple[np.ndarray, int, int]:
     """Draw detections and the live SiteSentinel HUD (End-to-End FPS, counts, threshold) onto a BGR frame."""
     annotated = frame.copy()
@@ -76,32 +78,13 @@ def annotate_frame(
         conf_thresh=conf_thresh,
         frame_bgr=frame,
         enable_pose_webcam=True,
+        detector_model=detector_model,
+        detector_device=detector_device,
     )
     n_helmet = len(helmets)
     n_no_helmet = len(no_helmets)
 
-    for det in helmets + no_helmets:
-        x1, y1, x2, y2 = det["xyxy"]
-        is_helmet = det["cid"] == 0
-        color = COLOR_HELMET if is_helmet else COLOR_NO_HELMET
-        label_text = f"{'helmet' if is_helmet else 'no_helmet'} {det['conf']:.2f}"
-
-        cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
-        (tw, th), _ = cv2.getTextSize(label_text, cv2.FONT_HERSHEY_SIMPLEX, 0.52, 1)
-        ty1 = max(0, y1 - th - 8)
-        cv2.rectangle(annotated, (x1, ty1), (x1 + tw + 8, ty1 + th + 8), color, -1)
-        cv2.putText(
-            annotated,
-            label_text,
-            (x1 + 4, ty1 + th + 2),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.52,
-            COLOR_TEXT,
-            1,
-            cv2.LINE_AA,
-        )
-
-    # Top HUD Banner
+    # Top HUD Banner drawn first so bounding-box labels remain crisp and legible
     banner_h = 64 if condition_label else 44
     overlay = annotated.copy()
     cv2.rectangle(overlay, (0, 0), (W, banner_h), COLOR_HUD_BG, -1)
@@ -124,6 +107,29 @@ def annotate_frame(
             cv2.FONT_HERSHEY_SIMPLEX,
             0.50,
             (203, 213, 225),
+            1,
+            cv2.LINE_AA,
+        )
+
+    for det in helmets + no_helmets:
+        x1, y1, x2, y2 = det["xyxy"]
+        is_helmet = det["cid"] == 0
+        color = COLOR_HELMET if is_helmet else COLOR_NO_HELMET
+        label_text = f"{'helmet' if is_helmet else 'no_helmet'} {det['conf']:.2f}"
+
+        cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
+        (tw, th), _ = cv2.getTextSize(label_text, cv2.FONT_HERSHEY_SIMPLEX, 0.52, 1)
+        ty1 = y1 - th - 8
+        if ty1 < banner_h + 2:
+            ty1 = max(banner_h + 2, y1 + 4)
+        cv2.rectangle(annotated, (x1, ty1), (x1 + tw + 8, ty1 + th + 8), color, -1)
+        cv2.putText(
+            annotated,
+            label_text,
+            (x1 + 4, ty1 + th + 2),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.52,
+            COLOR_TEXT,
             1,
             cv2.LINE_AA,
         )
@@ -220,7 +226,15 @@ def run_stream(
 
             # Estimate current frame E2E FPS for HUD display
             prev_fps = e2e_fps_ema if frame_idx > 0 else (1000.0 / max(0.1, infer_ms))
-            annotated, n_h, n_nh = annotate_frame(frame, results[0], prev_fps, infer_ms, conf_thresh)
+            annotated, n_h, n_nh = annotate_frame(
+                frame,
+                results[0],
+                prev_fps,
+                infer_ms,
+                conf_thresh,
+                detector_model=model,
+                detector_device=device,
+            )
 
             if writer is not None:
                 writer.write(annotated)

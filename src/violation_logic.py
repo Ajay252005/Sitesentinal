@@ -556,10 +556,13 @@ class ViolationEngine:
         n_no_helmet: int,
         max_nh_conf: float,
         conflicts_in_frame: int = 0,
+        force_confirm: bool = False,
     ) -> bool:
         """
         Advance the state machine by one frame.
         Returns True on the exact frame a new violation is confirmed.
+        When force_confirm=True (used by the 1.0-second real-time webcam timer), confirms as soon as
+        1.0 second of wall-clock violation time has elapsed without artificially mutating consecutive_no_helmet.
         """
         self.same_head_conflicts_resolved += conflicts_in_frame
 
@@ -584,7 +587,7 @@ class ViolationEngine:
 
         triggered_now = False
         if (
-            self.consecutive_no_helmet >= self.config.confirm_frames
+            (self.consecutive_no_helmet >= self.config.confirm_frames or (force_confirm and n_no_helmet > 0))
             and not self.episode_active
             and self.cooldown_remaining == 0
         ):
