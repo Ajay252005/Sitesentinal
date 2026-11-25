@@ -92,29 +92,40 @@ def classify_head_crop(frame_bgr: np.ndarray, xyxy: tuple[int, int, int, int], p
 def head_box_from_pose_keypoints(kpts_xy, kpts_conf, person_xyxy, img_w: int, img_h: int) -> tuple[int, int, int, int] | None:
     """
     Derive a tight dynamic head bounding box (hx1, hy1, hx2, hy2) from COCO pose facial & shoulder keypoints.
-    Requires at least 2 visible facial keypoints (nose/eyes/ears) so partial arms/hands at image edges
-    (such as a helper's hand in t.jpeg) are never mistaken for a person's head.
+    Requires at least 2 visible facial keypoints (with >= 0.35 confidence) including at least 1 front-face
+    keypoint (nose/eye >= 0.40) so partial arms, raised elbows, or hands are never mistaken for a second head.
     """
     px1, py1, px2, py2 = [float(v) for v in person_xyxy]
     pw, ph = px2 - px1, py2 - py1
+    if pw < 24 or ph < 24:
+        return None
     face_pts = [
         (float(kpts_xy[i][0]), float(kpts_xy[i][1]))
         for i in range(5)
-        if float(kpts_conf[i]) >= 0.22 and float(kpts_xy[i][0]) > 1.0
+        if float(kpts_conf[i]) >= 0.35 and float(kpts_xy[i][0]) > 1.0 and float(kpts_xy[i][1]) > 1.0
     ]
+    front_face_ok = any(
+        float(kpts_conf[i]) >= 0.40 and float(kpts_xy[i][0]) > 1.0 and float(kpts_xy[i][1]) > 1.0
+        for i in (0, 1, 2)
+    )
     sh_pts = [
         (float(kpts_xy[i][0]), float(kpts_xy[i][1]))
         for i in (5, 6)
-        if float(kpts_conf[i]) >= 0.20 and float(kpts_xy[i][0]) > 1.0
+        if float(kpts_conf[i]) >= 0.25 and float(kpts_xy[i][0]) > 1.0 and float(kpts_xy[i][1]) > 1.0
     ]
-    if len(face_pts) >= 2:
+    if len(face_pts) >= 2 and front_face_ok:
         fx = [p[0] for p in face_pts]
         fy = [p[1] for p in face_pts]
         cx = sum(fx) / len(fx)
         cy = sum(fy) / len(fy)
+        # Ensure facial keypoints are in the upper portion of the person box (not on a lower arm/torso artifact)
+        if cy > py1 + ph * 0.68:
+            return None
         span_x = max(max(fx) - min(fx), pw * 0.18, 24.0)
         if sh_pts:
             sh_y = min(p[1] for p in sh_pts)
+            if sh_y < cy - 8.0:
+                return None
             head_h = max(span_x * 2.0, (sh_y - cy) * 1.85, ph * 0.22)
         else:
             head_h = max(span_x * 2.25, ph * 0.36)
@@ -200,12 +211,25 @@ def deduplicate_same_person_boxes(
     return clean_h, clean_nh, conflicts_resolved
 
 
+def _box_containment(inner: tuple[int, int, int, int], outer: tuple[int, int, int, int]) -> float:
+    """Fraction of `inner` box area that lies inside `outer` box."""
+    x1 = max(inner[0], outer[0])
+    y1 = max(inner[1], outer[1])
+    x2 = min(inner[2], outer[2])
+    y2 = min(inner[3], outer[3])
+    inter = max(0, x2 - x1) * max(0, y2 - y1)
+    area_inner = max(1, (inner[2] - inner[0]) * (inner[3] - inner[1]))
+    return inter / area_inner
+
+
 def extract_and_clean_detections(
     result,
     conf_thresh: float = DEFAULT_CONF_THRESHOLD,
     same_head_iou_thresh: float = DEFAULT_SAME_HEAD_IOU_THRESH,
     frame_bgr: np.ndarray | None = None,
     enable_pose_webcam: bool = False,
+    detector_model: YOLO | None = None,
+    detector_device: str | None = None,
 ) -> tuple[list[dict], list[dict], int]:
     """
     Extract helmet (0) and no_helmet (1) boxes above conf_thresh, resolve same-head overlaps,
@@ -259,22 +283,49 @@ def extract_and_clean_detections(
     if should_run_pose:
         pose_model = get_pose_estimator()
         if pose_model is not None:
-            pr = pose_model.predict(source=frame_bgr, imgsz=640, conf=0.20, verbose=False)[0]
-            candidate_pose_heads: list[tuple[tuple[int, int, int, int], float]] = []
+            pr = pose_model.predict(source=frame_bgr, imgsz=640, conf=0.30, verbose=False)[0]
+            raw_pose_candidates: list[tuple[tuple[int, int, int, int], float, tuple[int, int, int, int]]] = []
             if pr.keypoints is not None and pr.boxes is not None and len(pr.boxes) > 0:
                 for idx in range(len(pr.boxes)):
                     p_conf = float(pr.boxes.conf[idx].item())
-                    if p_conf < 0.20:
+                    if p_conf < 0.35:
                         continue
+                    p_xyxy_list = pr.boxes.xyxy[idx].tolist()
+                    p_box = tuple(int(v) for v in p_xyxy_list)
                     hb = head_box_from_pose_keypoints(
                         pr.keypoints.xy[idx],
                         pr.keypoints.conf[idx],
-                        pr.boxes.xyxy[idx].tolist(),
+                        p_xyxy_list,
                         W,
                         H,
                     )
                     if hb is not None:
-                        candidate_pose_heads.append((hb, p_conf))
+                        raw_pose_candidates.append((hb, p_conf, p_box))
+
+            # Deduplicate overlapping pose person detections (e.g., when a user raises an arm over their head on webcam
+            # and YOLO-pose predicts a secondary lower-confidence person box on the raised arm inside the primary person box).
+            raw_pose_candidates.sort(key=lambda x: x[1], reverse=True)
+            candidate_pose_heads: list[tuple[tuple[int, int, int, int], float]] = []
+            kept_person_boxes: list[tuple[int, int, int, int]] = []
+            for hb, p_conf, p_box in raw_pose_candidates:
+                is_duplicate = False
+                for prev_hb, _ in candidate_pose_heads:
+                    if (
+                        compute_box_iou(hb, prev_hb) >= 0.18
+                        or _box_containment(hb, prev_hb) >= 0.35
+                        or _box_containment(prev_hb, hb) >= 0.35
+                    ):
+                        is_duplicate = True
+                        break
+                if not is_duplicate:
+                    for prev_pbox in kept_person_boxes:
+                        # If a lower-confidence pose head or person box lies inside the primary person's bounding box
+                        if _box_containment(hb, prev_pbox) >= 0.65 and _box_containment(p_box, prev_pbox) >= 0.55:
+                            is_duplicate = True
+                            break
+                if not is_duplicate:
+                    candidate_pose_heads.append((hb, p_conf))
+                    kept_person_boxes.append(p_box)
 
             # Extreme close-up webcam fallback: if a user's face fills the webcam frame so closely that 1x pose
             # finds no keypoints, run a 0.40x zoomed-out padded pass and map head coordinates back to native frame.
@@ -285,10 +336,12 @@ def extract_and_clean_detections(
                 canvas = np.full((H, W, 3), 114, dtype=np.uint8)
                 ox, oy = (W - cw) // 2, (H - ch) // 2
                 canvas[oy : oy + ch, ox : ox + cw] = small
-                pr_z = pose_model.predict(source=canvas, imgsz=640, conf=0.18, verbose=False)[0]
+                pr_z = pose_model.predict(source=canvas, imgsz=640, conf=0.28, verbose=False)[0]
                 if pr_z.keypoints is not None and pr_z.boxes is not None and len(pr_z.boxes) > 0:
                     for idx in range(len(pr_z.boxes)):
                         p_conf = float(pr_z.boxes.conf[idx].item())
+                        if p_conf < 0.35:
+                            continue
                         hb_z = head_box_from_pose_keypoints(
                             pr_z.keypoints.xy[idx],
                             pr_z.keypoints.conf[idx],
@@ -303,6 +356,58 @@ def extract_and_clean_detections(
                             uy2 = int(np.clip((hb_z[3] - oy) / sf, 0, H))
                             if (ux2 - ux1) >= 20 and (uy2 - uy1) >= 20:
                                 candidate_pose_heads.append(((ux1, uy1, ux2, uy2), p_conf))
+                                break
+
+            # Multi-scale close-up helmet check for Live Webcam / Close-up Portraits:
+            # Because models/best.pt was trained on medium/distant construction scenes (heads 3%-15% of frame),
+            # a real helmet worn close to a webcam (head_scale >= 0.16) can be missed at 1.0x scale.
+            # If detector_model is provided and we have a close-up pose head with no 1.0x helmet box,
+            # run detector_model once on a 0.32x zoomed-out padded canvas and map any verified helmet back!
+            if (
+                detector_model is not None
+                and enable_pose_webcam
+                and candidate_pose_heads
+                and len(helmets) == 0
+                and max(max((hb[2] - hb[0]) / max(1, W), (hb[3] - hb[1]) / max(1, H)) for hb, _ in candidate_pose_heads) >= 0.16
+            ):
+                sf_det = 0.32
+                cw, ch = max(64, int(W * sf_det)), max(64, int(H * sf_det))
+                small_det = cv2.resize(frame_bgr, (cw, ch))
+                canvas_det = np.full((H, W, 3), 114, dtype=np.uint8)
+                ox, oy = (W - cw) // 2, (H - ch) // 2
+                canvas_det[oy : oy + ch, ox : ox + cw] = small_det
+                z_conf = max(0.24, float(conf_thresh) * 0.75)
+                z_res = detector_model.predict(
+                    source=canvas_det,
+                    imgsz=640,
+                    conf=z_conf,
+                    device=detector_device,
+                    verbose=False,
+                )[0]
+                if z_res.boxes is not None:
+                    for z_box in z_res.boxes:
+                        z_cid = int(z_box.cls[0].item())
+                        z_c = float(z_box.conf[0].item())
+                        if z_cid != 0 or z_c < z_conf:
+                            continue
+                        zx1, zy1, zx2, zy2 = z_box.xyxy[0].tolist()
+                        ux1 = int(np.clip((zx1 - ox) / sf_det, 0, W))
+                        uy1 = int(np.clip((zy1 - oy) / sf_det, 0, H))
+                        ux2 = int(np.clip((zx2 - ox) / sf_det, 0, W))
+                        uy2 = int(np.clip((zy2 - oy) / sf_det, 0, H))
+                        if (ux2 - ux1) < 24 or (uy2 - uy1) < 24:
+                            continue
+                        u_box = (ux1, uy1, ux2, uy2)
+                        # Must overlap a detected pose head AND pass the strict headgear verifier as a real hard hat
+                        if any(compute_box_iou(hb, u_box) >= 0.20 or _box_containment(u_box, hb) >= 0.45 for hb, _ in candidate_pose_heads):
+                            v_z = classify_head_crop(frame_bgr, u_box, pad_frac=0.12)
+                            if (
+                                v_z is not None
+                                and v_z["p_helmet"] >= 0.58
+                                and v_z["p_turban"] < 0.30
+                                and v_z["p_bare"] < 0.35
+                            ):
+                                helmets.append({"cid": 0, "conf": round(max(z_c, v_z["p_helmet"]), 4), "xyxy": u_box})
 
             # In close-up/medium portraits & webcam frames (where pose detects human heads >= 16% of frame),
             # drop any stray YOLO `helmet` box that does not lie on any detected human head (e.g. a hand holding
@@ -328,7 +433,12 @@ def extract_and_clean_detections(
 
             for hb, p_conf in candidate_pose_heads:
                     # Check if this pose head overlaps any existing helmet or no_helmet box
-                    matched_nh = any(compute_box_iou(hb, b["xyxy"]) >= 0.20 for b in no_helmets)
+                    matched_nh = any(
+                        compute_box_iou(hb, b["xyxy"]) >= 0.20
+                        or _box_containment(hb, b["xyxy"]) >= 0.40
+                        or _box_containment(b["xyxy"], hb) >= 0.40
+                        for b in no_helmets
+                    )
                     if matched_nh:
                         continue
 

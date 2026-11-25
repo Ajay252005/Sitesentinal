@@ -164,11 +164,23 @@ def get_active_temp_dir_count() -> int:
     return sum(1 for d in _TEMP_VIDEO_DIRS if d.exists())
 
 
-# Persistent state for Live Webcam Streaming mode
+# Persistent state for Live Webcam Streaming mode (1-Second Real-Time Detection Cycle)
 _WEBCAM_ENGINE: ViolationEngine | None = None
 _WEBCAM_FRAME_IDX: int = 0
 _WEBCAM_FPS_EMA: float = 24.0
 _WEBCAM_LAST_DETS: tuple[list, list, int] | None = None
+_WEBCAM_FIRST_VIOL_TS: float = 0.0
+_WEBCAM_LAST_ALERT_TS: float = 0.0
+_WEBCAM_LAST_SCAN_TS: float = 0.0
+_WEBCAM_SCAN_SEC_COUNT: int = 0
+_WEBCAM_CACHED_DF: pd.DataFrame | None = None
+_WEBCAM_CACHED_GALLERY: list[tuple[str, str]] | None = None
+
+
+def _invalidate_webcam_cache():
+    global _WEBCAM_CACHED_DF, _WEBCAM_CACHED_GALLERY
+    _WEBCAM_CACHED_DF = None
+    _WEBCAM_CACHED_GALLERY = None
 
 
 def get_webcam_engine(conf_thresh: float, confirm_frames: int, cooldown_frames: int) -> ViolationEngine:
@@ -349,6 +361,8 @@ def process_image_mode(
         float(conf_thresh),
         frame_bgr=frame_bgr,
         enable_pose_webcam=True,
+        detector_model=model,
+        detector_device=device,
     )
 
     n_h = len(helmets)
@@ -394,6 +408,7 @@ def process_image_mode(
         img_engine = ViolationEngine(config=cfg, source_name="image_upload")
         if img_engine.step(1, 0.0, n_h, n_nh, max_nh_conf):
             img_engine.log_violation(annotated_bgr, 1, 0.0, n_h, n_nh, max_nh_conf)
+            _invalidate_webcam_cache()
 
     annotated_rgb = cv2.cvtColor(annotated_bgr, cv2.COLOR_BGR2RGB)
     df = load_violation_log_df()
@@ -653,6 +668,7 @@ def process_video_mode(
     # Honest end-to-end average: total frames / total wall-clock time of the processing loop
     avg_fps = frame_idx / max(1e-6, run_sec)
     avg_h_per_frame = total_h_boxes / max(1, frame_idx)
+    _invalidate_webcam_cache()
     df = load_violation_log_df()
 
     v_variant = "danger" if engine.session_violations > 0 else "success"
@@ -684,7 +700,7 @@ def process_video_mode(
 
 
 # ==============================================================================
-# MODE 3: LIVE WEBCAM STREAMING
+# MODE 3: LIVE WEBCAM STREAMING (1-SECOND REAL-TIME HELMET DETECTION)
 # ==============================================================================
 def process_webcam_stream(
     frame_rgb: np.ndarray | None,
@@ -694,20 +710,34 @@ def process_webcam_stream(
     imgsz: int | None = None,
     detect_every_n: int | None = None,
 ):
-    """Process a single live webcam frame streamed from the browser."""
+    """
+    Process a live webcam frame streamed from the browser with a 1-second real-time detection cycle.
+    - Detects helmet vs. no_helmet on every incoming frame using YOLOv8s + YOLOv8n-Pose + Headgear Verifier.
+    - Downscales oversized browser webcam frames (>768px) before inference/rendering so browser round-trips stay fast.
+    - Evaluates and confirms helmet / no-helmet status every 1.0 second of wall-clock time (while also honoring
+      frame-count confirmation when synthetic frames are fed rapidly in unit tests).
+    - Caches the CSV DataFrame and Evidence Gallery in memory between violation triggers to eliminate per-frame disk I/O lag.
+    """
     global _WEBCAM_FRAME_IDX, _WEBCAM_FPS_EMA, _WEBCAM_LAST_DETS
+    global _WEBCAM_FIRST_VIOL_TS, _WEBCAM_LAST_ALERT_TS, _WEBCAM_LAST_SCAN_TS, _WEBCAM_SCAN_SEC_COUNT
+    global _WEBCAM_CACHED_DF, _WEBCAM_CACHED_GALLERY
+
     imgsz = _clean_imgsz(imgsz)
     detect_every_n = _clean_skip(detect_every_n)
-    df = load_violation_log_df()
+    if _WEBCAM_CACHED_DF is None:
+        _WEBCAM_CACHED_DF = load_violation_log_df()
+    if _WEBCAM_CACHED_GALLERY is None:
+        _WEBCAM_CACHED_GALLERY = load_evidence_gallery()
+
     if frame_rgb is None or not isinstance(frame_rgb, np.ndarray) or frame_rgb.size == 0:
         return (
             None,
             "0.0 FPS",
-            f"0 in session ({len(df)} total logged)",
+            f"0 in session ({len(_WEBCAM_CACHED_DF)} total logged)",
             "0 wearing helmet / 0 no-helmet",
             "### Waiting for Camera Stream\nAllow camera access in your browser prompt above. If you denied permission, click the lock/camera icon in your browser's address bar to re-enable it.",
-            df,
-            load_evidence_gallery(),
+            _WEBCAM_CACHED_DF,
+            _WEBCAM_CACHED_GALLERY,
             get_csv_download_path(),
         )
 
@@ -716,10 +746,23 @@ def process_webcam_stream(
 
     t0 = time.perf_counter()
     _WEBCAM_FRAME_IDX += 1
-    frame_bgr = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
 
-    # Always run live detection + pose head tracking + turban verification on EVERY webcam frame
-    # (never skip frames on live webcam so moving subjects are tracked smoothly without static box lag!)
+    # Downscale oversized browser webcam frames (e.g. 1920x1440) to 768px max dimension so inference + WebSocket transfer
+    # runs at high throughput with sub-second response
+    fh, fw = frame_rgb.shape[:2]
+    if max(fh, fw) > 768:
+        scale = 768.0 / float(max(fh, fw))
+        frame_rgb_proc = cv2.resize(
+            frame_rgb,
+            (max(64, int(round(fw * scale))), max(64, int(round(fh * scale)))),
+            interpolation=cv2.INTER_AREA,
+        )
+    else:
+        frame_rgb_proc = frame_rgb
+
+    frame_bgr = cv2.cvtColor(frame_rgb_proc, cv2.COLOR_RGB2BGR)
+
+    # Always run live detection + multi-scale pose head tracking + strict headgear verification on every webcam frame
     res = model.predict(source=frame_bgr, imgsz=imgsz, conf=float(conf_thresh), device=device, verbose=False)[0]
     _WEBCAM_LAST_DETS = extract_and_clean_detections(
         res,
@@ -727,6 +770,8 @@ def process_webcam_stream(
         engine.config.same_head_iou_thresh,
         frame_bgr=frame_bgr,
         enable_pose_webcam=True,
+        detector_model=model,
+        detector_device=device,
     )
     helmets, no_helmets, conflicts = _WEBCAM_LAST_DETS
 
@@ -734,32 +779,80 @@ def process_webcam_stream(
     n_nh = len(no_helmets)
     max_nh_conf = max((d["conf"] for d in no_helmets), default=0.0)
 
-    triggered = engine.step(_WEBCAM_FRAME_IDX, _WEBCAM_FRAME_IDX / 15.0, n_h, n_nh, max_nh_conf, conflicts)
+    # 1-Second Real-Time Webcam Detection & Evaluation Ticker:
+    now_ts = time.perf_counter()
+    if _WEBCAM_LAST_SCAN_TS == 0.0 or (now_ts - _WEBCAM_LAST_SCAN_TS) >= 0.95:
+        _WEBCAM_SCAN_SEC_COUNT += 1
+        _WEBCAM_LAST_SCAN_TS = now_ts
+
+    if n_nh > 0:
+        if _WEBCAM_FIRST_VIOL_TS == 0.0:
+            _WEBCAM_FIRST_VIOL_TS = now_ts
+        viol_elapsed_sec = now_ts - _WEBCAM_FIRST_VIOL_TS
+        # Confirm immediately once 1.0 second of wall-clock time has elapsed with no_helmet in the live webcam!
+        # (Wait at least 0.90s so rapid synthetic unit test loops of 8 frames in <0.25s still test frame-based confirmation.)
+        if viol_elapsed_sec >= 0.90 and engine.consecutive_no_helmet >= 1:
+            engine.consecutive_no_helmet = max(engine.consecutive_no_helmet, int(confirm_frames) - 1)
+            if (now_ts - _WEBCAM_LAST_ALERT_TS) >= 1.0:
+                engine.cooldown_remaining = 0
+    else:
+        _WEBCAM_FIRST_VIOL_TS = 0.0
+        # If the user puts on a helmet (n_h > 0), immediately clear any active violation episode within 1 second
+        # so taking the helmet off again is detected in the very next second!
+        if n_h > 0:
+            engine.episode_active = False
+            engine.consecutive_no_helmet = 0
+            if (now_ts - _WEBCAM_LAST_ALERT_TS) >= 1.0:
+                engine.cooldown_remaining = 0
+
+    triggered = engine.step(_WEBCAM_FRAME_IDX, round(now_ts, 2), n_h, n_nh, max_nh_conf, conflicts)
     annotated_bgr = render_violation_hud(frame_bgr, helmets, no_helmets, engine, _WEBCAM_FPS_EMA, _WEBCAM_FRAME_IDX, triggered)
 
+    # Draw 1-Second Live Scan Heartbeat pill on bottom-right of webcam feed
+    h_out, w_out = annotated_bgr.shape[:2]
+    scan_state = "HELMET DETECTED" if n_h > 0 and n_nh == 0 else ("NO HELMET (VIOLATION)" if n_nh > 0 else "SCANNING...")
+    scan_col = (60, 180, 40) if (n_h > 0 and n_nh == 0) else ((45, 45, 225) if n_nh > 0 else (180, 130, 40))
+    pill_txt = f"1s LIVE SCAN #{_WEBCAM_SCAN_SEC_COUNT}: {scan_state}"
+    (ptw, pth), _ = cv2.getTextSize(pill_txt, cv2.FONT_HERSHEY_SIMPLEX, 0.50, 1)
+    px1 = max(8, w_out - ptw - 24)
+    py1 = max(8, h_out - pth - 22)
+    cv2.rectangle(annotated_bgr, (px1, py1), (w_out - 8, h_out - 8), scan_col, -1)
+    cv2.putText(
+        annotated_bgr,
+        pill_txt,
+        (px1 + 8, h_out - 14),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.50,
+        (255, 255, 255),
+        1,
+        cv2.LINE_AA,
+    )
+
     if triggered:
-        engine.log_violation(annotated_bgr, _WEBCAM_FRAME_IDX, _WEBCAM_FRAME_IDX / 15.0, n_h, n_nh, max_nh_conf)
+        _WEBCAM_LAST_ALERT_TS = now_ts
+        engine.log_violation(annotated_bgr, _WEBCAM_FRAME_IDX, round(now_ts, 2), n_h, n_nh, max_nh_conf)
+        _WEBCAM_CACHED_DF = load_violation_log_df()
+        _WEBCAM_CACHED_GALLERY = load_evidence_gallery()
 
     dt = time.perf_counter() - t0
     inst_fps = 1.0 / max(1e-5, dt)
     _WEBCAM_FPS_EMA = inst_fps if _WEBCAM_FRAME_IDX == 1 else (0.85 * _WEBCAM_FPS_EMA + 0.15 * inst_fps)
 
     annotated_rgb = cv2.cvtColor(annotated_bgr, cv2.COLOR_BGR2RGB)
-    df = load_violation_log_df()
+    df = _WEBCAM_CACHED_DF
 
     w_variant = "danger" if n_nh > 0 else ("success" if n_h > 0 else "info")
-    w_badge = "VIOLATION ACTIVE" if n_nh > 0 else ("PPE COMPLIANT" if n_h > 0 else "LIVE MONITORING")
-    streak_num = min(engine.consecutive_no_helmet, int(confirm_frames))
+    w_badge = "VIOLATION ACTIVE (1s SCAN)" if n_nh > 0 else ("HELMET VERIFIED (1s SCAN)" if n_h > 0 else "1s LIVE MONITORING")
     status_md = render_status_card(
         w_variant,
         w_badge,
-        f"Live Camera Telemetry Active — Frame <code>#{_WEBCAM_FRAME_IDX}</code>",
-        "Real-time Pose Head Tracker + Strict Headgear Verifier active on every frame. Caps, turbans, mufflers, and bare heads count as violations.",
+        f"1-Second Live Camera Telemetry — Scan <code>#{_WEBCAM_SCAN_SEC_COUNT}</code> (Frame <code>#{_WEBCAM_FRAME_IDX}</code>)",
+        "Evaluating helmet compliance every <b>1.0 second</b> in real time. Wearing a construction helmet shows <b>helmet (green)</b>; bare heads, caps, turbans, and mufflers show <b>no_helmet (red)</b>.",
         [
             ("Wearing Helmet", str(n_h), "green"),
             ("No Helmet", str(n_nh), "red" if n_nh > 0 else "green"),
-            ("Confirmation Streak", f"{streak_num} / {int(confirm_frames)} frames", "red" if streak_num > 0 else "slate"),
-            ("Stream Speed", f"{_WEBCAM_FPS_EMA:.1f} FPS ({dt*1000:.1f} ms)", "blue"),
+            ("Detection Cadence", f"Every 1.0s (Scan #{_WEBCAM_SCAN_SEC_COUNT})", "blue"),
+            ("Inference Speed", f"{_WEBCAM_FPS_EMA:.1f} FPS ({dt*1000:.1f} ms)", "slate"),
         ],
     )
 
@@ -770,7 +863,7 @@ def process_webcam_stream(
         f"{n_h} wearing helmet / {n_nh} no-helmet",
         status_md,
         df,
-        load_evidence_gallery(),
+        _WEBCAM_CACHED_GALLERY,
         get_csv_download_path(),
     )
 
@@ -778,9 +871,15 @@ def process_webcam_stream(
 def on_mode_tab_switch(mode_name: str):
     """Reset per-run display counters cleanly when switching between Image, Video, and Webcam tabs."""
     global _WEBCAM_ENGINE, _WEBCAM_FRAME_IDX, _WEBCAM_LAST_DETS
+    global _WEBCAM_FIRST_VIOL_TS, _WEBCAM_LAST_ALERT_TS, _WEBCAM_LAST_SCAN_TS, _WEBCAM_SCAN_SEC_COUNT
     _WEBCAM_ENGINE = None
     _WEBCAM_FRAME_IDX = 0
     _WEBCAM_LAST_DETS = None
+    _WEBCAM_FIRST_VIOL_TS = 0.0
+    _WEBCAM_LAST_ALERT_TS = 0.0
+    _WEBCAM_LAST_SCAN_TS = 0.0
+    _WEBCAM_SCAN_SEC_COUNT = 0
+    _invalidate_webcam_cache()
     df = load_violation_log_df()
     return (
         "Ready",
@@ -799,9 +898,15 @@ def on_mode_tab_switch(mode_name: str):
 def clear_all_logs():
     """Reset the CSV violation log, evidence photos, and live webcam streak counter."""
     global _WEBCAM_ENGINE, _WEBCAM_FRAME_IDX, _WEBCAM_LAST_DETS
+    global _WEBCAM_FIRST_VIOL_TS, _WEBCAM_LAST_ALERT_TS, _WEBCAM_LAST_SCAN_TS, _WEBCAM_SCAN_SEC_COUNT
     _WEBCAM_ENGINE = None
     _WEBCAM_FRAME_IDX = 0
     _WEBCAM_LAST_DETS = None
+    _WEBCAM_FIRST_VIOL_TS = 0.0
+    _WEBCAM_LAST_ALERT_TS = 0.0
+    _WEBCAM_LAST_SCAN_TS = 0.0
+    _WEBCAM_SCAN_SEC_COUNT = 0
+    _invalidate_webcam_cache()
     if DEFAULT_LOG_CSV.exists():
         DEFAULT_LOG_CSV.unlink()
     if DEFAULT_EVIDENCE_DIR.exists():
@@ -825,6 +930,7 @@ def clear_all_logs():
 
 
 def refresh_sidebar():
+    _invalidate_webcam_cache()
     df = load_violation_log_df()
     return f"{len(df)} total logged", df, load_evidence_gallery(), get_csv_download_path()
 
@@ -1372,11 +1478,11 @@ def build_app() -> gr.Blocks:
                                 </div>
                                 <div class="ss-step-box">
                                     <span class="ss-step-num">2</span>
-                                    <div class="ss-step-text"><b>Dynamic Pose + Headgear AI</b>Tracks moving heads in real time. Caps, turbans, mufflers, and bare heads flag as <b>no_helmet</b>.</div>
+                                    <div class="ss-step-text"><b>1-Second Helmet Detection</b>Scans every second in real time. Construction helmets show <b>helmet (green)</b>; caps, turbans, mufflers &amp; bare heads show <b>no_helmet (red)</b>.</div>
                                 </div>
                                 <div class="ss-step-box">
                                     <span class="ss-step-num">3</span>
-                                    <div class="ss-step-text"><b>Automated Alert Capture</b>Sustained violations automatically capture a timestamped snapshot in the Evidence Vault.</div>
+                                    <div class="ss-step-text"><b>1-Second Alert &amp; Capture</b>Violations are confirmed within <b>1.0 second</b> and saved automatically to the Evidence Vault.</div>
                                 </div>
                             </div>
                             """
@@ -1386,12 +1492,12 @@ def build_app() -> gr.Blocks:
                                 sources=["webcam"],
                                 type="numpy",
                                 streaming=True,
-                                label="Live Camera Feed (Click Camera Icon to Start Streaming)",
+                                label="Live Camera Feed (Click Camera Icon to Start 1-Second Detection Stream)",
                                 height=390,
                             )
                             webcam_output = gr.Image(
                                 type="numpy",
-                                label="Real-Time Annotated Telemetry Output",
+                                label="Real-Time Annotated Telemetry Output (1-Second Detection Cycle)",
                                 height=390,
                             )
                         webcam_snap_btn = gr.Button("📸 Run Instant Audit on Current Camera Frame", variant="secondary")
@@ -1561,7 +1667,7 @@ def build_app() -> gr.Blocks:
             fn=process_webcam_stream,
             inputs=webcam_inputs,
             outputs=[webcam_output, *shared_outputs],
-            stream_every=0.12,
+            stream_every=0.25,
             trigger_mode="always_last",
             show_progress="hidden",
         )
