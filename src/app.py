@@ -55,6 +55,8 @@ from violation_logic import (
     ViolationConfig,
     ViolationEngine,
     extract_and_clean_detections,
+    get_headgear_verifier,
+    get_pose_estimator,
 )
 from violation_monitor import get_best_device, render_violation_hud
 
@@ -109,6 +111,10 @@ def get_model() -> tuple[YOLO, str]:
         dummy = np.zeros((640, 640, 3), dtype=np.uint8)
         for size in sorted({640, get_speed_defaults()["imgsz"]}):
             _MODEL_INSTANCE.predict(source=dummy, imgsz=size, conf=0.35, device=_DEVICE_INSTANCE, verbose=False)
+        pose_m = get_pose_estimator()
+        if pose_m is not None:
+            pose_m.predict(source=dummy, imgsz=640, conf=0.25, verbose=False)
+        get_headgear_verifier()
         _MODEL_LOAD_COUNT += 1
     return _MODEL_INSTANCE, _DEVICE_INSTANCE
 
