@@ -1,0 +1,18 @@
+# SiteSentinel — full local development environment (training, evaluation, ONNX export, desktop webcam window).
+# Uses the GUI build of OpenCV (pulled in by `ultralytics`) so `src/detect_realtime.py --show` can open a window.
+# Do NOT install this and requirements.txt in the same environment (opencv-python and opencv-python-headless clash).
+ultralytics>=8.3.0
+torch>=2.2.0
+torchvision>=0.17.0
+onnx>=1.16.0
+onnxslim>=0.1.30
+onnxruntime>=1.17.0
+roboflow>=1.1.0
+gradio>=6.0.0
+numpy>=1.26.0
+pandas>=2.1.0
+Pillow>=10.0.0
+PyYAML>=6.0
+matplotlib>=3.8.0
+imageio-ffmpeg>=0.5.1
+huggingface_hub>=0.24.0

@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw
 from ultralytics import YOLO
 from ultralytics.nn.tasks import torch_safe_load
 
-ROOT = Path("/Users/ajayparmar/SiteSentinal")
+ROOT = Path(__file__).resolve().parents[1]
 DATA_YAML = ROOT / "data" / "data.yaml"
 RUNS_DIR = ROOT / "runs" / "detect"
 MODELS_DIR = ROOT / "models"

@@ -145,10 +145,15 @@ def run_stream(
     save_video: Path | None = None,
     max_frames: int = 0,
     save_summary: Path | None = None,
+    detect_every_n: int = 1,
 ) -> dict:
     device = get_best_device(device_override)
+    if str(model_path).endswith(".onnx"):
+        device = "cpu"  # ONNX Runtime CPUExecutionProvider
     hw_desc = get_hardware_description(device)
-    model = YOLO(str(model_path))
+    model = YOLO(str(model_path), task="detect")
+    last_results = None
+    yolo_calls = 0
 
     # Warm-up pass so first-frame compilation doesn't skew FPS
     dummy = np.zeros((imgsz, imgsz, 3), dtype=np.uint8)
@@ -198,13 +203,19 @@ def run_stream(
                 break
 
             t_infer_start = time.perf_counter()
-            results = model.predict(
-                source=frame,
-                imgsz=imgsz,
-                conf=conf_thresh,
-                device=device,
-                verbose=False,
-            )
+            if frame_idx % max(1, detect_every_n) == 0 or last_results is None:
+                last_results = model.predict(
+                    source=frame,
+                    imgsz=imgsz,
+                    conf=conf_thresh,
+                    device=device,
+                    verbose=False,
+                )
+                yolo_calls += 1
+                ran_yolo = True
+            else:
+                ran_yolo = False  # frame skipping: reuse the most recent boxes
+            results = last_results
             t_infer_end = time.perf_counter()
             infer_ms = (t_infer_end - t_infer_start) * 1000.0
 
@@ -233,9 +244,10 @@ def run_stream(
             e2e_fps_ema = inst_e2e_fps if frame_idx == 0 else (0.85 * e2e_fps_ema + 0.15 * inst_e2e_fps)
 
             recent_e2e_fps.append(inst_e2e_fps)
-            recent_infer_ms.append(infer_ms)
             sum_e2e_fps += inst_e2e_fps
-            sum_infer_ms += infer_ms
+            if ran_yolo:
+                recent_infer_ms.append(infer_ms)
+                sum_infer_ms += infer_ms
 
             total_helmet_detections += n_h
             total_no_helmet_detections += n_nh
@@ -259,7 +271,7 @@ def run_stream(
 
     avg_e2e_fps = round(sum_e2e_fps / max(1, frame_idx), 2)
     median_e2e_fps = round(float(np.median(recent_e2e_fps)), 2) if recent_e2e_fps else 0.0
-    avg_infer_ms = round(sum_infer_ms / max(1, frame_idx), 2)
+    avg_infer_ms = round(sum_infer_ms / max(1, yolo_calls), 2)
     model_only_fps = round(1000.0 / max(0.1, avg_infer_ms), 2) if avg_infer_ms > 0 else 0.0
 
     summary = {
@@ -271,6 +283,8 @@ def run_stream(
         "requested_resolution": f"{cam_width}x{cam_height}" if is_webcam else "native",
         "actual_resolution": f"{actual_w}x{actual_h}",
         "imgsz": imgsz,
+        "detect_every_n_frames": detect_every_n,
+        "yolo_calls": yolo_calls,
         "conf_threshold": conf_thresh,
         "frames_processed": frame_idx,
         "headline_end_to_end_fps": avg_e2e_fps,
@@ -295,9 +309,10 @@ def run_stream(
 def main():
     parser = argparse.ArgumentParser(description="SiteSentinel Real-Time Webcam & Video Detector")
     parser.add_argument("--source", type=str, default="0", help="Webcam index ('0') or path to video file")
-    parser.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="Path to YOLOv8 .pt weights")
+    parser.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="Path to YOLOv8 weights (.pt, or .onnx for ONNX Runtime)")
     parser.add_argument("--conf", type=float, default=0.35, help="Confidence threshold (e.g. 0.3, 0.5, 0.7)")
-    parser.add_argument("--imgsz", type=int, default=640, help="Inference image size")
+    parser.add_argument("--imgsz", type=int, default=640, help="Inference image size (640 / 480 / 416 / 320)")
+    parser.add_argument("--skip", type=int, default=1, help="Run detection on every Nth frame (1 = every frame)")
     parser.add_argument("--device", type=str, default=None, help="Force device ('mps', 'cpu', '0')")
     parser.add_argument("--cam-width", type=int, default=1280, help="Requested webcam width")
     parser.add_argument("--cam-height", type=int, default=720, help="Requested webcam height")
@@ -319,6 +334,7 @@ def main():
         save_video=args.save_video,
         max_frames=args.max_frames,
         save_summary=args.save_summary,
+        detect_every_n=args.skip,
     )
     print(json.dumps(report, indent=2))
 

@@ -1,8 +1,15 @@
-ultralytics>=8.3.0
-roboflow>=1.1.0
-opencv-python>=4.9.0
-Pillow>=10.0.0
-PyYAML>=6.0
+# SiteSentinel — runtime requirements for the web app (`python app.py`) and the Hugging Face Space.
+# Headless OpenCV only: servers have no display, and the GUI build needs libGL.
+# CPU-only PyTorch wheels keep the Space image small (free Spaces have no GPU).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.2.0
+torchvision>=0.17.0
+ultralytics-opencv-headless>=8.3.0   # same package as `ultralytics`, but depends on opencv-python-headless
+opencv-python-headless>=4.9.0
+onnxruntime>=1.17.0                  # runs models/best.onnx on CPU (Checkpoint 8 speed-up)
+gradio>=6.0.0
 numpy>=1.26.0
 pandas>=2.1.0
-gradio>=5.0.0
+Pillow>=10.0.0
+PyYAML>=6.0
+imageio-ffmpeg>=0.5.1                # bundled ffmpeg binary -> H.264 output videos that play in every browser

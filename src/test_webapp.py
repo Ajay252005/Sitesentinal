@@ -39,7 +39,7 @@ ASSETS_DIR = ROOT / "assets"
 
 
 def check_point1_clean_launch_and_paths() -> dict:
-    """Verify singleton model loading, zero hardcoded /Users/ paths in src/, and requirements.txt completeness."""
+    """Verify singleton model loading, zero hardcoded user-directory paths in src/, and requirements.txt completeness."""
     get_model()
     load_cnt = get_model_load_count()
 

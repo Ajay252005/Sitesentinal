@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-ROOT = Path("/Users/ajayparmar/SiteSentinal")
+ROOT = Path(__file__).resolve().parents[1]
 RAW_DIR = ROOT / "dataset_raw" / "data"
 DATA_DIR = ROOT / "data"
 DATASET_SYMLINK = ROOT / "dataset"
@@ -136,7 +136,7 @@ def build_clean_dataset():
 # Kaggle Mirror: https://www.kaggle.com/datasets/mustafatayyipbayram/ppe-detection
 # License: CC BY 4.0 / Public Domain
 
-path: /Users/ajayparmar/SiteSentinal/data
+path: .
 train: train/images
 val: valid/images
 test: test/images

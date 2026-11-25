@@ -33,7 +33,7 @@ import numpy as np
 from PIL import Image
 from ultralytics import YOLO
 
-ROOT = Path("/Users/ajayparmar/SiteSentinal")
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from detect_realtime import annotate_frame, get_best_device, run_stream
 

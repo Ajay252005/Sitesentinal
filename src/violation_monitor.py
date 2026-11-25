@@ -154,6 +154,7 @@ def run_violation_monitor(
     save_video: Path | None = None,
     max_frames: int = 0,
     preloaded_model: YOLO | None = None,
+    detect_every_n: int = 1,
 ) -> dict:
     if reset_logs:
         if log_csv_path.exists():
@@ -162,8 +163,8 @@ def run_violation_monitor(
             for p in evidence_dir.glob("*.jpg"):
                 p.unlink()
 
-    device = get_best_device()
-    model = preloaded_model if preloaded_model is not None else YOLO(str(model_path))
+    device = "cpu" if str(model_path).endswith(".onnx") else get_best_device()
+    model = preloaded_model if preloaded_model is not None else YOLO(str(model_path), task="detect")
 
     if preloaded_model is None:
         dummy = np.zeros((imgsz, imgsz, 3), dtype=np.uint8)
@@ -205,6 +206,9 @@ def run_violation_monitor(
     raw_no_helmet_frames = 0
     total_helmet_boxes = 0
     total_no_helmet_boxes = 0
+    last_dets: tuple[list, list, int] = ([], [], 0)
+    yolo_calls = 0
+    t_run_start = time.perf_counter()
 
     try:
         while True:
@@ -216,10 +220,13 @@ def run_violation_monitor(
             frame_idx += 1
             video_time_sec = frame_idx / src_fps
 
-            res = model.predict(source=frame, imgsz=imgsz, conf=conf_thresh, device=device, verbose=False)[0]
-            helmets, no_helmets, conflicts = extract_and_clean_detections(
-                res, conf_thresh, cfg.same_head_iou_thresh
-            )
+            if (frame_idx - 1) % max(1, detect_every_n) == 0 or frame_idx == 1:
+                res = model.predict(source=frame, imgsz=imgsz, conf=conf_thresh, device=device, verbose=False)[0]
+                last_dets = extract_and_clean_detections(
+                    res, conf_thresh, cfg.same_head_iou_thresh
+                )
+                yolo_calls += 1
+            helmets, no_helmets, conflicts = last_dets
 
             n_h = len(helmets)
             n_nh = len(no_helmets)
@@ -269,7 +276,10 @@ def run_violation_monitor(
         "confirm_duration_sec_at_source_fps": round(confirm_frames / src_fps, 2),
         "cooldown_frames": cooldown_frames,
         "conf_threshold": conf_thresh,
-        "average_end_to_end_fps": round(sum_fps / max(1, frame_idx), 2),
+        "imgsz": imgsz,
+        "detect_every_n_frames": detect_every_n,
+        "yolo_calls": yolo_calls,
+        "average_end_to_end_fps": round(frame_idx / max(1e-6, time.perf_counter() - t_run_start), 2),
         "raw_frames_with_no_helmet": raw_no_helmet_frames,
         "confirmed_violations_count": engine.session_violations,
         "same_head_conflicts_resolved": engine.same_head_conflicts_resolved,
@@ -285,9 +295,10 @@ def run_violation_monitor(
 def main():
     parser = argparse.ArgumentParser(description="SiteSentinel Multi-Frame Violation Monitor")
     parser.add_argument("--source", type=str, default="0", help="Webcam ('0') or video path")
-    parser.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="Path to best.pt")
+    parser.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="Path to best.pt or best.onnx")
     parser.add_argument("--conf", type=float, default=DEFAULT_CONF_THRESHOLD, help="Confidence threshold")
-    parser.add_argument("--imgsz", type=int, default=640, help="Inference image size")
+    parser.add_argument("--imgsz", type=int, default=640, help="Inference image size (640 / 480 / 416 / 320)")
+    parser.add_argument("--skip", type=int, default=1, help="Run YOLO on every Nth frame (1 = every frame)")
     parser.add_argument("--confirm-frames", type=int, default=DEFAULT_CONFIRM_FRAMES, help="Consecutive frames to confirm")
     parser.add_argument("--cooldown-frames", type=int, default=DEFAULT_COOLDOWN_FRAMES, help="Cooldown frames after alert")
     parser.add_argument("--log-csv", type=Path, default=DEFAULT_LOG_CSV, help="CSV violation log output path")
@@ -311,6 +322,7 @@ def main():
         show=args.show,
         save_video=args.save_video,
         max_frames=args.max_frames,
+        detect_every_n=args.skip,
     )
     print(json.dumps(summary, indent=2))
 

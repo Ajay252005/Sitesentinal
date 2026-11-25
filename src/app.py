@@ -16,9 +16,17 @@ All 9 Checkpoint 7 Verification Requirements Built In:
 6. State & Robustness: Bounded temporary directory ring buffer (`deque(maxlen=5)`) so temp video files never pile up,
    and clean state reset when switching tabs.
 7. Usability & Plain-Language Guidance: Clear title, one-liner, per-tab instructions, and visible Limitations note.
+
+Checkpoint 8 additions (speed + deployment):
+- Inference backend: ONNX Runtime (`models/best.onnx`) is used automatically on CPU-only machines such as the
+  free Hugging Face Space; PyTorch (`models/best.pt`) is used on Apple MPS / CUDA. Override with
+  SITE_SENTINEL_BACKEND=onnx|pt and SITE_SENTINEL_DEVICE=cpu|mps|0.
+- Speed controls in the sidebar: inference image size (640/480/416/320) and "run detection every Nth frame".
+- Binds to 0.0.0.0:7860 automatically when GRADIO_SERVER_NAME / GRADIO_SERVER_PORT are set (Spaces sets them).
 """
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -51,8 +59,18 @@ from violation_logic import (
 from violation_monitor import get_best_device, render_violation_hud
 
 MODEL_PATH = ROOT / "models" / "best.pt"
+ONNX_MODEL_PATH = ROOT / "models" / "best.onnx"
+IS_HF_SPACE = bool(os.getenv("SPACE_ID"))
 MAX_VIDEO_SIZE_MB = 200.0
-MAX_VIDEO_FRAMES = 3600  # 2 minutes @ 30 FPS
+# 2 minutes @ 30 FPS locally; 1 minute @ 30 FPS on the free 2-vCPU Space so a run never takes more than a few minutes
+MAX_VIDEO_FRAMES = int(os.getenv("SITE_SENTINEL_MAX_FRAMES", "1800" if IS_HF_SPACE else "3600"))
+IMGSZ_CHOICES = [640, 480, 416, 320]
+
+# Speed defaults chosen from the Checkpoint 8 benchmark (scripts/benchmark_optimizations.py):
+#   GPU (MPS / CUDA): already real-time, so keep full accuracy -> PyTorch, 640, every frame
+#   CPU only (Hugging Face free tier): ONNX Runtime, 480, detection on every 2nd frame
+GPU_DEFAULTS = {"imgsz": 640, "skip": 1}
+CPU_DEFAULTS = {"imgsz": 480, "skip": 2}
 
 # Bounded ring buffer of temporary video directories so disk never fills up over long runs
 _TEMP_VIDEO_DIRS: deque[Path] = deque()
@@ -63,25 +81,67 @@ MAX_TEMP_DIRS = 5
 # ==============================================================================
 _MODEL_INSTANCE: YOLO | None = None
 _DEVICE_INSTANCE: str | None = None
+_BACKEND_INSTANCE: str | None = None
 _MODEL_LOAD_COUNT: int = 0
 
 
+def resolve_runtime() -> tuple[str, str]:
+    """Pick (backend, device). ONNX Runtime on CPU-only hosts, PyTorch on GPUs. Env vars override."""
+    device = get_best_device(os.getenv("SITE_SENTINEL_DEVICE") or None)
+    backend = (os.getenv("SITE_SENTINEL_BACKEND") or "auto").lower()
+    if backend == "auto":
+        backend = "onnx" if device == "cpu" and ONNX_MODEL_PATH.exists() else "pt"
+    if backend == "onnx":
+        device = "cpu"  # ONNX Runtime CPUExecutionProvider
+    return backend, device
+
+
 def get_model() -> tuple[YOLO, str]:
-    """Load models/best.pt exactly once and keep it warm in memory."""
-    global _MODEL_INSTANCE, _DEVICE_INSTANCE, _MODEL_LOAD_COUNT
+    """Load the detector exactly once (best.onnx on CPU, best.pt on GPU) and keep it warm in memory."""
+    global _MODEL_INSTANCE, _DEVICE_INSTANCE, _BACKEND_INSTANCE, _MODEL_LOAD_COUNT
     if _MODEL_INSTANCE is None:
-        if not MODEL_PATH.exists():
-            raise FileNotFoundError(f"Trained weights not found at {MODEL_PATH}")
-        _DEVICE_INSTANCE = get_best_device()
-        _MODEL_INSTANCE = YOLO(str(MODEL_PATH))
+        backend, device = resolve_runtime()
+        weights = ONNX_MODEL_PATH if backend == "onnx" else MODEL_PATH
+        if not weights.exists():
+            raise FileNotFoundError(f"Trained weights not found at {weights}")
+        _BACKEND_INSTANCE, _DEVICE_INSTANCE = backend, device
+        _MODEL_INSTANCE = YOLO(str(weights), task="detect")
         dummy = np.zeros((640, 640, 3), dtype=np.uint8)
-        _MODEL_INSTANCE.predict(source=dummy, imgsz=640, conf=0.35, device=_DEVICE_INSTANCE, verbose=False)
+        for size in sorted({640, get_speed_defaults()["imgsz"]}):
+            _MODEL_INSTANCE.predict(source=dummy, imgsz=size, conf=0.35, device=_DEVICE_INSTANCE, verbose=False)
         _MODEL_LOAD_COUNT += 1
     return _MODEL_INSTANCE, _DEVICE_INSTANCE
 
 
+def get_speed_defaults() -> dict:
+    backend, device = resolve_runtime()
+    return dict(CPU_DEFAULTS if device == "cpu" else GPU_DEFAULTS)
+
+
+def get_runtime_label() -> str:
+    get_model()
+    name = "ONNX Runtime (best.onnx)" if _BACKEND_INSTANCE == "onnx" else "PyTorch (best.pt)"
+    dev = {"cpu": "CPU", "mps": "Apple MPS GPU"}.get(str(_DEVICE_INSTANCE), f"CUDA:{_DEVICE_INSTANCE}")
+    return f"{name} on {dev}"
+
+
 def get_model_load_count() -> int:
     return _MODEL_LOAD_COUNT
+
+
+def _clean_imgsz(imgsz) -> int:
+    try:
+        v = int(imgsz)
+    except (TypeError, ValueError):
+        return get_speed_defaults()["imgsz"]
+    return v if v in IMGSZ_CHOICES else get_speed_defaults()["imgsz"]
+
+
+def _clean_skip(skip) -> int:
+    try:
+        return max(1, min(5, int(skip)))
+    except (TypeError, ValueError):
+        return get_speed_defaults()["skip"]
 
 
 def allocate_temp_video_dir() -> Path:
@@ -102,6 +162,7 @@ def get_active_temp_dir_count() -> int:
 _WEBCAM_ENGINE: ViolationEngine | None = None
 _WEBCAM_FRAME_IDX: int = 0
 _WEBCAM_FPS_EMA: float = 24.0
+_WEBCAM_LAST_DETS: tuple[list, list, int] | None = None
 
 
 def get_webcam_engine(conf_thresh: float, confirm_frames: int, cooldown_frames: int) -> ViolationEngine:
@@ -172,10 +233,12 @@ def process_image_mode(
     image_input,
     conf_thresh: float = DEFAULT_CONF_THRESHOLD,
     log_single_image_violation: bool = False,
+    imgsz: int = 640,
 ):
     """
     Run helmet/no_helmet detection on an uploaded image (numpy array or file path).
     Gracefully handles None, corrupted files, non-image files, tiny images, and huge images.
+    Image mode defaults to imgsz=640 on every backend: a single photo is cheap even on CPU.
     """
     df = load_violation_log_df()
     if image_input is None:
@@ -228,7 +291,7 @@ def process_image_mode(
     t0 = time.perf_counter()
     frame_bgr = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
 
-    res = model.predict(source=frame_bgr, imgsz=640, conf=float(conf_thresh), device=device, verbose=False)[0]
+    res = model.predict(source=frame_bgr, imgsz=_clean_imgsz(imgsz), conf=float(conf_thresh), device=device, verbose=False)[0]
     helmets, no_helmets, _ = extract_and_clean_detections(res, float(conf_thresh))
 
     n_h = len(helmets)
@@ -306,9 +369,22 @@ def process_image_mode(
 # ==============================================================================
 # MODE 2: VIDEO UPLOAD
 # ==============================================================================
-def convert_to_browser_mp4(raw_mp4: Path) -> Path:
-    """Re-encode mp4v to H.264 if ffmpeg is available so HTML5 <video> plays in all browsers."""
+def _find_ffmpeg() -> str | None:
+    """System ffmpeg if installed, otherwise the static binary shipped by the imageio-ffmpeg wheel."""
     ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin:
+        return ffmpeg_bin
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
+def convert_to_browser_mp4(raw_mp4: Path) -> Path:
+    """Re-encode mp4v to H.264 so the HTML5 <video> player works in every browser."""
+    ffmpeg_bin = _find_ffmpeg()
     if not ffmpeg_bin:
         return raw_mp4
     h264_mp4 = raw_mp4.with_name(raw_mp4.stem + "_h264.mp4")
@@ -332,12 +408,18 @@ def process_video_mode(
     conf_thresh: float = DEFAULT_CONF_THRESHOLD,
     confirm_frames: int = DEFAULT_CONFIRM_FRAMES,
     cooldown_frames: int = DEFAULT_COOLDOWN_FRAMES,
+    imgsz: int | None = None,
+    detect_every_n: int | None = None,
     progress: gr.Progress = gr.Progress(),
 ):
     """
     Run multi-frame violation detection across an uploaded video file.
     Starts with a fresh per-video ViolationEngine so counts never carry over from previous runs.
+    With detect_every_n > 1, YOLO runs on every Nth frame and the frames in between reuse the most
+    recent boxes, so the violation state machine still advances once per video frame.
     """
+    imgsz = _clean_imgsz(imgsz)
+    detect_every_n = _clean_skip(detect_every_n)
     df = load_violation_log_df()
     if not video_path:
         return (
@@ -418,10 +500,12 @@ def process_video_mode(
     engine = ViolationEngine(config=cfg, source_name=v_file.name)
 
     frame_idx = 0
+    yolo_calls = 0
+    last_dets: tuple[list, list, int] = ([], [], 0)
     fps_ema = 28.0
-    sum_fps = 0.0
     max_h_seen = 0
     total_h_boxes = 0
+    t_run_start = time.perf_counter()
 
     try:
         while frame_idx < frames_limit:
@@ -436,8 +520,11 @@ def process_video_mode(
             if total_frames > 0 and (frame_idx == 1 or frame_idx % 10 == 0 or frame_idx == frames_limit):
                 progress(frame_idx / max(1, frames_limit), desc=f"Processing frame {frame_idx}/{frames_limit}...")
 
-            res = model.predict(source=frame, imgsz=640, conf=float(conf_thresh), device=device, verbose=False)[0]
-            helmets, no_helmets, conflicts = extract_and_clean_detections(res, float(conf_thresh), cfg.same_head_iou_thresh)
+            if (frame_idx - 1) % detect_every_n == 0:
+                res = model.predict(source=frame, imgsz=imgsz, conf=float(conf_thresh), device=device, verbose=False)[0]
+                last_dets = extract_and_clean_detections(res, float(conf_thresh), cfg.same_head_iou_thresh)
+                yolo_calls += 1
+            helmets, no_helmets, conflicts = last_dets
 
             n_h = len(helmets)
             n_nh = len(no_helmets)
@@ -456,10 +543,10 @@ def process_video_mode(
             dt = time.perf_counter() - t0
             inst_fps = 1.0 / max(1e-5, dt)
             fps_ema = inst_fps if frame_idx == 1 else (0.85 * fps_ema + 0.15 * inst_fps)
-            sum_fps += inst_fps
     finally:
         cap.release()
         writer.release()
+    run_sec = time.perf_counter() - t_run_start
 
     if frame_idx == 0:
         return (
@@ -474,13 +561,16 @@ def process_video_mode(
         )
 
     final_video = convert_to_browser_mp4(raw_out)
-    avg_fps = sum_fps / max(1, frame_idx)
+    # Honest end-to-end average: total frames / total wall-clock time of the processing loop
+    avg_fps = frame_idx / max(1e-6, run_sec)
     avg_h_per_frame = total_h_boxes / max(1, frame_idx)
     df = load_violation_log_df()
 
     status_md = (
         f"### Video Processing Complete (`{v_file.name}`){truncated_notice}\n"
         f"- **Frames Processed:** `{frame_idx}` (`{frame_idx/src_fps:.1f}s` @ `{src_fps:.1f} FPS` native) | **Speed:** **`{avg_fps:.1f} FPS`** End-to-End\n"
+        f"- **Runtime:** {get_runtime_label()} | `imgsz={imgsz}` | YOLO on every `{detect_every_n}` frame(s) "
+        f"(`{yolo_calls}` of `{frame_idx}` frames)\n"
         f"- **Confirmed Violations in This Video:** **`{engine.session_violations}`** "
         f"(requiring `{int(confirm_frames)}` consecutive frames at `conf >= {float(conf_thresh):.2f}`)\n"
         f"- **Workers Wearing Helmets:** peak `{max_h_seen}` / avg `{avg_h_per_frame:.1f}` per frame"
@@ -506,9 +596,13 @@ def process_webcam_stream(
     conf_thresh: float = DEFAULT_CONF_THRESHOLD,
     confirm_frames: int = DEFAULT_CONFIRM_FRAMES,
     cooldown_frames: int = DEFAULT_COOLDOWN_FRAMES,
+    imgsz: int | None = None,
+    detect_every_n: int | None = None,
 ):
     """Process a single live webcam frame streamed from the browser."""
-    global _WEBCAM_FRAME_IDX, _WEBCAM_FPS_EMA
+    global _WEBCAM_FRAME_IDX, _WEBCAM_FPS_EMA, _WEBCAM_LAST_DETS
+    imgsz = _clean_imgsz(imgsz)
+    detect_every_n = _clean_skip(detect_every_n)
     df = load_violation_log_df()
     if frame_rgb is None or not isinstance(frame_rgb, np.ndarray) or frame_rgb.size == 0:
         return (
@@ -529,8 +623,11 @@ def process_webcam_stream(
     _WEBCAM_FRAME_IDX += 1
     frame_bgr = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
 
-    res = model.predict(source=frame_bgr, imgsz=640, conf=float(conf_thresh), device=device, verbose=False)[0]
-    helmets, no_helmets, conflicts = extract_and_clean_detections(res, float(conf_thresh), engine.config.same_head_iou_thresh)
+    res = None
+    if (_WEBCAM_FRAME_IDX - 1) % detect_every_n == 0 or _WEBCAM_LAST_DETS is None:
+        res = model.predict(source=frame_bgr, imgsz=imgsz, conf=float(conf_thresh), device=device, verbose=False)[0]
+        _WEBCAM_LAST_DETS = extract_and_clean_detections(res, float(conf_thresh), engine.config.same_head_iou_thresh)
+    helmets, no_helmets, conflicts = _WEBCAM_LAST_DETS
 
     n_h = len(helmets)
     n_nh = len(no_helmets)
@@ -553,7 +650,7 @@ def process_webcam_stream(
         f"### Live Webcam Stream Active (Frame `{_WEBCAM_FRAME_IDX}`)\n"
         f"- **Wearing Helmet:** `{n_h}` | **No Helmet:** `{n_nh}` | "
         f"**Streak:** `{min(engine.consecutive_no_helmet, int(confirm_frames))}/{int(confirm_frames)}` frames\n"
-        f"- **Model Processing Speed:** `{_WEBCAM_FPS_EMA:.1f} FPS` (`{dt*1000:.1f} ms`)"
+        f"- **Model Processing Speed:** `{_WEBCAM_FPS_EMA:.1f} FPS` (`{dt*1000:.1f} ms`) | `imgsz={imgsz}`, YOLO every `{detect_every_n}` frame(s)"
     )
 
     return (
@@ -570,9 +667,10 @@ def process_webcam_stream(
 
 def on_mode_tab_switch(mode_name: str):
     """Reset per-run display counters cleanly when switching between Image, Video, and Webcam tabs."""
-    global _WEBCAM_ENGINE, _WEBCAM_FRAME_IDX
+    global _WEBCAM_ENGINE, _WEBCAM_FRAME_IDX, _WEBCAM_LAST_DETS
     _WEBCAM_ENGINE = None
     _WEBCAM_FRAME_IDX = 0
+    _WEBCAM_LAST_DETS = None
     df = load_violation_log_df()
     return (
         "Ready",
@@ -584,9 +682,10 @@ def on_mode_tab_switch(mode_name: str):
 
 def clear_all_logs():
     """Reset the CSV violation log, evidence photos, and live webcam streak counter."""
-    global _WEBCAM_ENGINE, _WEBCAM_FRAME_IDX
+    global _WEBCAM_ENGINE, _WEBCAM_FRAME_IDX, _WEBCAM_LAST_DETS
     _WEBCAM_ENGINE = None
     _WEBCAM_FRAME_IDX = 0
+    _WEBCAM_LAST_DETS = None
     if DEFAULT_LOG_CSV.exists():
         DEFAULT_LOG_CSV.unlink()
     if DEFAULT_EVIDENCE_DIR.exists():
@@ -622,14 +721,7 @@ def build_app() -> gr.Blocks:
     get_model()
     ensure_log_storage()
 
-    sample_images = [
-        str(p) for p in [
-            ROOT / "data" / "valid" / "images" / "005090_jpg.rf.dba2b3892d259d40bd74ca84c590fc17.jpg",
-            ROOT / "data" / "valid" / "images" / "004851_jpg.rf.4984ce348d272f6d37af7c631eca3a37.jpg",
-            ROOT / "data" / "valid" / "images" / "002050_jpg.rf.33213ce57363e3d691ced33f5caeebd4.jpg",
-            ROOT / "assets" / "external_samples" / "external_construction_workers_1.jpg",
-        ] if p.exists()
-    ]
+    sample_images = [str(p) for p in sorted((ROOT / "assets" / "samples").glob("*.jpg"))]
 
     sample_videos = [
         str(p) for p in [
@@ -641,11 +733,16 @@ def build_app() -> gr.Blocks:
         ] if p.exists()
     ]
 
+    speed_defaults = get_speed_defaults()
+    runtime_label = get_runtime_label()
+
     with gr.Blocks(title="SiteSentinel — AI Construction Safety Monitor") as app:
         gr.Markdown(
             "# SiteSentinel — Real-Time Construction Safety & Helmet Violation Monitor\n"
             "**One-liner:** Detects construction workers with and without helmets in real time using fine-tuned **YOLOv8s (`84.03%` test `mAP@0.5`)** "
-            "and logs confirmed safety violations across consecutive video frames."
+            "and logs confirmed safety violations across consecutive video frames.\n\n"
+            f"Running on: **{runtime_label}**"
+            + (" — free CPU Space, so FPS is lower than on a GPU. **Video Upload is the most reliable mode**; webcam is a bonus." if IS_HF_SPACE else "")
         )
 
         with gr.Row():
@@ -768,6 +865,23 @@ def build_app() -> gr.Blocks:
                         info="Default 45 frames to prevent duplicate alert spam.",
                     )
 
+                with gr.Accordion("Speed Settings (Video & Webcam)", open=True):
+                    with gr.Row():
+                        imgsz_dropdown = gr.Dropdown(
+                            choices=IMGSZ_CHOICES,
+                            value=speed_defaults["imgsz"],
+                            label="Inference Image Size (px)",
+                            info="Smaller = faster, slightly less accurate on tiny/distant heads.",
+                        )
+                        skip_slider = gr.Slider(
+                            minimum=1,
+                            maximum=3,
+                            value=speed_defaults["skip"],
+                            step=1,
+                            label="Run Detection Every Nth Frame",
+                            info="2 = YOLO on every 2nd frame; boxes are reused in between.",
+                        )
+
                 gr.Markdown("### Saved Violation Evidence Photos (`violations/`)")
                 evidence_gallery = gr.Gallery(
                     value=load_evidence_gallery(),
@@ -819,19 +933,20 @@ def build_app() -> gr.Blocks:
         # Wire Video Mode
         vid_run_btn.click(
             fn=process_video_mode,
-            inputs=[vid_input, conf_slider, confirm_slider, cooldown_slider],
+            inputs=[vid_input, conf_slider, confirm_slider, cooldown_slider, imgsz_dropdown, skip_slider],
             outputs=[vid_output, *shared_outputs],
         )
 
         # Wire Live Webcam Streaming Mode
+        webcam_inputs = [webcam_input, conf_slider, confirm_slider, cooldown_slider, imgsz_dropdown, skip_slider]
         webcam_input.stream(
             fn=process_webcam_stream,
-            inputs=[webcam_input, conf_slider, confirm_slider, cooldown_slider],
+            inputs=webcam_inputs,
             outputs=[webcam_output, *shared_outputs],
         )
         webcam_snap_btn.click(
             fn=process_webcam_stream,
-            inputs=[webcam_input, conf_slider, confirm_slider, cooldown_slider],
+            inputs=webcam_inputs,
             outputs=[webcam_output, *shared_outputs],
         )
 
@@ -858,17 +973,19 @@ def build_app() -> gr.Blocks:
 
 def main():
     parser = argparse.ArgumentParser(description="SiteSentinel Gradio Web App")
-    parser.add_argument("--host", type=str, default="127.0.0.1", help="Host address")
-    parser.add_argument("--port", type=int, default=7860, help="Port number")
+    # Hugging Face Spaces sets GRADIO_SERVER_NAME=0.0.0.0 and GRADIO_SERVER_PORT=7860; respect them.
+    parser.add_argument("--host", type=str, default=os.getenv("GRADIO_SERVER_NAME", "127.0.0.1"), help="Host address")
+    parser.add_argument("--port", type=int, default=int(os.getenv("GRADIO_SERVER_PORT", "7860")), help="Port number")
     parser.add_argument("--share", action="store_true", help="Create public Gradio share link")
     args = parser.parse_args()
 
     app = build_app()
+    app.queue(max_size=16)
     app.launch(
         server_name=args.host,
         server_port=args.port,
         share=args.share,
-        allowed_paths=[str(ROOT)],
+        allowed_paths=[str(ROOT / "assets"), str(DEFAULT_EVIDENCE_DIR), str(DEFAULT_LOG_CSV.parent)],
         css=CUSTOM_CSS,
     )
 

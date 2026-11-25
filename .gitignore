@@ -38,3 +38,6 @@ evidence/
 .DS_Store
 .idea/
 .vscode/
+
+# Exported ONNX models (regenerate with: python3 scripts/export_onnx.py)
+*.onnx

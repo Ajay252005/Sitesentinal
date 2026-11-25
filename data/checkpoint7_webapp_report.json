@@ -2,12 +2,10 @@
   "status": "ALL_9_CHECKPOINT7_CHECKS_PASSED",
   "check1_clean_launch_and_paths": {
     "singleton_model_load_count": 1,
-    "hardcoded_user_paths_in_src": [
-      "test_webapp.py"
-    ],
+    "hardcoded_user_paths_in_src": [],
     "hardcoded_user_path_in_data_yaml": false,
     "missing_packages_in_requirements_txt": [],
-    "passed": false
+    "passed": true
   },
   "check2_image_upload_mode": {
     "six_diverse_images": {
@@ -23,7 +21,7 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "35.7 FPS (28.0 ms)",
+        "fps": "32.4 FPS (30.9 ms)",
         "compliance": "1 wearing helmet / 0 no-helmet"
       },
       "2_clear_no_helmet": {
@@ -38,7 +36,7 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "37.7 FPS (26.5 ms)",
+        "fps": "34.2 FPS (29.2 ms)",
         "compliance": "1 wearing helmet / 1 no-helmet"
       },
       "3_several_people_mixed": {
@@ -53,7 +51,7 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "31.1 FPS (32.2 ms)",
+        "fps": "34.1 FPS (29.3 ms)",
         "compliance": "4 wearing helmet / 2 no-helmet"
       },
       "4_dark_low_light": {
@@ -68,7 +66,7 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "41.7 FPS (24.0 ms)",
+        "fps": "43.4 FPS (23.0 ms)",
         "compliance": "0 wearing helmet / 0 no-helmet"
       },
       "5_tiny_64x64": {
@@ -83,7 +81,7 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "33.5 FPS (29.9 ms)",
+        "fps": "34.9 FPS (28.7 ms)",
         "compliance": "1 wearing helmet / 0 no-helmet"
       },
       "6_large_2560x1920": {
@@ -98,7 +96,7 @@
           3
         ],
         "shape_preserved": true,
-        "fps": "5.5 FPS (182.5 ms)",
+        "fps": "5.9 FPS (170.8 ms)",
         "compliance": "4 wearing helmet / 2 no-helmet"
       }
     },
@@ -118,7 +116,7 @@
         10.0
       ],
       "playback_timing_preserved": true,
-      "fps": "25.4 FPS (Video E2E)"
+      "fps": "25.6 FPS (Video E2E)"
     },
     "second_video_starts_fresh_without_carryover": true,
     "long_video_60s_600frames": {
@@ -126,14 +124,14 @@
       "frames": 600,
       "violations_confirmed": 7,
       "expected_violations": 5,
-      "fps": "15.4 FPS (Video E2E)"
+      "fps": "25.4 FPS (Video E2E)"
     },
     "corrupted_video_handled_gracefully": true
   },
   "check4_webcam_mode": {
     "permission_denied_or_empty_stream_shows_clear_message": true,
     "live_stream_8_frames_triggers_alert": true,
-    "webcam_fps": "16.7 FPS (59.3 ms)"
+    "webcam_fps": "24.7 FPS (40.6 ms)"
   },
   "check5_and_6_controls_and_state": {
     "confidence_slider_response": {
@@ -160,7 +158,7 @@
     "temp_cleanup_verified": true
   },
   "check8_deployment_readiness": {
-    "relative_paths_only": false,
+    "relative_paths_only": true,
     "model_size_mb": 21.45,
     "no_opencv_imshow_in_webapp": true,
     "auto_creates_logs_and_violations_dirs": true
