@@ -2,12 +2,14 @@
 
 SiteSentinel is a real-time construction safety monitoring tool that detects workers with and without hard hats using a fine-tuned YOLOv8s detector (84.03% test mAP@0.5), confirms sustained violations over 8 consecutive frames to prevent false alarms, and logs timestamped photo snapshots alongside a CSV record.
 
+[![Live Website](https://img.shields.io/badge/Live%20Website-SiteSentinel%2024%2F7%20Web%20App-brightgreen)](https://ajay252005.github.io/Sitesentinal/)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue)](requirements.txt)
 [![YOLOv8s](https://img.shields.io/badge/Model-YOLOv8s%20%2B%20ONNX-green)](models/README.md)
 [![Test mAP@0.5](https://img.shields.io/badge/Test%20mAP%400.5-84.03%25-brightgreen)](docs/evaluation_and_failure_analysis.md)
 
 **Quick Start:**
-- **Local Web App:** `python3 app.py` (opens at `http://127.0.0.1:7860`)
+- **24/7 Live Web App:** [https://ajay252005.github.io/Sitesentinal/](https://ajay252005.github.io/Sitesentinal/) (runs YOLOv8s + Headgear Verifier + 8-frame violation engine directly in the browser via ONNX Runtime Web)
+- **Local Gradio Web App:** `python3 app.py` (opens at `http://127.0.0.1:7860`)
 - **Hugging Face Spaces Deployment:** Run `python3 scripts/deploy_hf_space.py` after logging in with `hf auth login`.
 
 ---

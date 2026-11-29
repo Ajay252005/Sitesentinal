@@ -26,6 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 FILES = [
+    "index.html",
     "app.py",
     "requirements.txt",
     "packages.txt",
@@ -36,16 +37,29 @@ FILES = [
     "models/best.pt",
     "models/best.onnx",
     "models/yolov8n-pose.pt",
+    "models/yolov8n-pose.onnx",
     "models/headgear_verifier.pt",
+    "models/headgear_verifier.onnx",
 ]
 GLOBS = ["assets/samples/*.jpg", "assets/violation_test_set/*.mp4"]
 
 
-def space_readme(github_url: str | None) -> str:
-    import gradio
-
+def space_readme(github_url: str | None, sdk: str = "static") -> str:
     gh = f"\nSource code, training notebooks and full evaluation: {github_url}\n" if github_url else ""
-    return f"""---
+    if sdk == "static":
+        header = """---
+title: SiteSentinel
+emoji: 🦺
+colorFrom: yellow
+colorTo: red
+sdk: static
+pinned: false
+license: agpl-3.0
+short_description: Helmet / no-helmet violation detection with YOLOv8s ONNX
+---"""
+    else:
+        import gradio
+        header = f"""---
 title: SiteSentinel
 emoji: 🦺
 colorFrom: yellow
@@ -57,20 +71,16 @@ app_file: app.py
 pinned: false
 license: agpl-3.0
 short_description: Helmet / no-helmet violation detection with YOLOv8
----
+---"""
+    return f"""{header}
 
 # SiteSentinel — Construction Helmet Violation Monitor
 
-Fine-tuned **YOLOv8s** (84.03% mAP@0.5 on a held-out 500-image test set) that detects workers with and
-without helmets, confirms a violation only after **8 consecutive frames**, and logs a timestamped photo + CSV row.
-
-**How to use:** open the **Video Upload** tab, click one of the sample videos, then *Process Video*.
-This Space runs on the free 2-vCPU tier with ONNX Runtime, so expect a few FPS rather than real-time GPU speed.
-Video upload is the reliable mode; live webcam is a bonus and depends on browser permissions and network latency.
+Fine-tuned **YOLOv8s** (84.03% mAP@0.5 on a held-out 500-image test set) + **MobileNetV3 Headgear Verifier** (98.98% accuracy) that detects workers with and without helmets, confirms a violation after **8 consecutive frames**, and logs a timestamped photo + CSV row.
 {gh}"""
 
 
-def stage(github_url: str | None) -> Path:
+def stage(github_url: str | None, sdk: str = "static") -> Path:
     out = Path(tempfile.mkdtemp(prefix="sitesentinel_space_"))
     missing = []
     paths = [ROOT / f for f in FILES]
@@ -85,7 +95,7 @@ def stage(github_url: str | None) -> Path:
         shutil.copy2(p, dst)
     if missing:
         raise SystemExit(f"Missing files (run scripts/export_onnx.py?): {missing}")
-    (out / "README.md").write_text(space_readme(github_url))
+    (out / "README.md").write_text(space_readme(github_url, sdk))
     total = sum(f.stat().st_size for f in out.rglob("*") if f.is_file()) / 1e6
     print(f"[stage] {sum(1 for f in out.rglob('*') if f.is_file())} files, {total:.1f} MB -> {out}")
     return out
@@ -95,11 +105,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo-id", default=None, help="<username>/<space-name> (default: <you>/SiteSentinel)")
     ap.add_argument("--github-url", default=None, help="Optional link to the GitHub repo shown on the Space card")
+    ap.add_argument("--sdk", choices=["static", "gradio"], default="static", help="Space SDK (static is free on all accounts)")
     ap.add_argument("--private", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
-    folder = stage(args.github_url)
+    folder = stage(args.github_url, args.sdk)
     if args.dry_run:
         return
 
@@ -108,7 +119,7 @@ def main():
     api = HfApi()
     user = api.whoami()["name"]  # raises a clear error if `hf auth login` has not been run
     repo_id = args.repo_id or f"{user}/SiteSentinel"
-    api.create_repo(repo_id, repo_type="space", space_sdk="gradio", private=args.private, exist_ok=True)
+    api.create_repo(repo_id, repo_type="space", space_sdk=args.sdk, private=args.private, exist_ok=True)
     api.upload_folder(
         folder_path=str(folder),
         repo_id=repo_id,

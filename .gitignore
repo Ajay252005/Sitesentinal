@@ -42,5 +42,8 @@ evidence/
 .idea/
 .vscode/
 
-# Exported ONNX models (regenerate with: python3 scripts/export_onnx.py)
+# Exported ONNX models (keep runtime ONNX models tracked for web & cloud deployment)
 *.onnx
+!models/best.onnx
+!models/headgear_verifier.onnx
+!models/yolov8n-pose.onnx

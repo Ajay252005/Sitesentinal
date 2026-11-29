@@ -1,0 +1,1576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SiteSentinel - Construction Helmet & PPE Violation Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
+  <style>
+    :root {
+      --bg-page: #f8fafc;
+      --bg-card: #ffffff;
+      --bg-dark: #0f172a;
+      --bg-dark-2: #1e293b;
+      --border: #e2e8f0;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --blue: #2563eb;
+      --blue-hover: #1d4ed8;
+      --green: #16a34a;
+      --red: #dc2626;
+      --amber: #d97706;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-page);
+      color: var(--text-main);
+      line-height: 1.45;
+      padding: 16px 22px 32px;
+    }
+    .container { max-width: 1500px; margin: 0 auto; }
+
+    /* Top Header Shell */
+    .ss-shell {
+      background: radial-gradient(circle at 88% 12%, rgba(56, 189, 248, 0.14), transparent 42%),
+                  radial-gradient(circle at 12% 85%, rgba(34, 197, 94, 0.10), transparent 40%),
+                  linear-gradient(135deg, #090d16 0%, #0f172a 55%, #162033 100%);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 16px;
+      padding: 20px 24px;
+      margin-bottom: 16px;
+      box-shadow: 0 14px 32px -12px rgba(2, 6, 23, 0.45);
+      color: #f8fafc;
+    }
+    .ss-navbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .ss-brand { display: flex; align-items: center; gap: 14px; }
+    .ss-logo-badge {
+      width: 44px; height: 44px; border-radius: 11px;
+      background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 1.05rem; color: #fff;
+      box-shadow: 0 6px 16px -4px rgba(245, 158, 11, 0.45);
+      flex-shrink: 0;
+    }
+    .ss-brand-title {
+      font-size: 1.42rem; font-weight: 800; letter-spacing: -0.02em;
+      color: #fff; display: flex; align-items: center; gap: 10px;
+    }
+    .ss-version-tag {
+      font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.06em; padding: 3px 9px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.38);
+      color: #7dd3fc;
+    }
+    .ss-brand-sub { font-size: 0.88rem; color: #94a3b8; margin-top: 2px; }
+    .ss-nav-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .ss-meta-pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 5px 11px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(148, 163, 184, 0.24);
+      font-size: 0.77rem; font-weight: 600; color: #e2e8f0; text-decoration: none;
+    }
+    .ss-pulse-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #f59e0b; box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.22);
+    }
+    .ss-pulse-dot.ready {
+      background: #22c55e; box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.22);
+    }
+
+    /* 3-Card Rule Grid */
+    .ss-policy-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px; margin-top: 14px;
+    }
+    @media (max-width: 960px) { .ss-policy-grid { grid-template-columns: 1fr; } }
+    .ss-policy-card {
+      padding: 12px 15px; border-radius: 11px;
+      background: rgba(15, 23, 42, 0.62); border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .ss-card-green { border-left: 4px solid #22c55e; }
+    .ss-card-red   { border-left: 4px solid #ef4444; }
+    .ss-card-blue  { border-left: 4px solid #38bdf8; }
+    .ss-policy-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+    .ss-policy-title { font-size: 0.82rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+    .ss-card-green .ss-policy-title { color: #86efac; }
+    .ss-card-red .ss-policy-title   { color: #fca5a5; }
+    .ss-card-blue .ss-policy-title  { color: #7dd3fc; }
+    .ss-policy-tag {
+      font-family: 'JetBrains Mono', monospace; font-size: 0.71rem;
+      padding: 2px 7px; border-radius: 5px; background: rgba(255,255,255,0.07); color: #cbd5e1;
+    }
+    .ss-policy-desc { font-size: 0.82rem; color: #cbd5e1; line-height: 1.4; }
+
+    /* Main 2-Column Layout */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 7fr 5fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 1100px) { .main-grid { grid-template-columns: 1fr; } }
+
+    /* Status Banner */
+    .ss-status-banner {
+      border-radius: 13px; padding: 14px 17px; margin-bottom: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      box-shadow: 0 4px 14px -4px rgba(15, 23, 42, 0.12);
+    }
+    .ss-banner-info {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      border-color: rgba(56, 189, 248, 0.40); color: #f8fafc;
+    }
+    .ss-banner-success {
+      background: linear-gradient(135deg, rgba(6, 78, 59, 0.95) 0%, rgba(2, 44, 34, 0.97) 100%);
+      border-color: rgba(52, 211, 153, 0.55); color: #ecfdf5;
+    }
+    .ss-banner-danger {
+      background: linear-gradient(135deg, rgba(127, 29, 29, 0.94) 0%, rgba(69, 10, 10, 0.97) 100%);
+      border-color: rgba(248, 113, 113, 0.55); color: #fef2f2;
+    }
+    .ss-banner-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 5px; }
+    .ss-status-pill {
+      font-family: 'JetBrains Mono', monospace; font-size: 0.71rem; font-weight: 700;
+      letter-spacing: 0.06em; padding: 3px 9px; border-radius: 999px; text-transform: uppercase;
+    }
+    .ss-pill-info    { background: #0284c7; color: #fff; }
+    .ss-pill-success { background: #10b981; color: #fff; }
+    .ss-pill-danger  { background: #ef4444; color: #fff; }
+    .ss-banner-title { font-size: 1.02rem; font-weight: 700; color: #fff; }
+    .ss-banner-sub   { font-size: 0.85rem; color: rgba(241, 245, 249, 0.9); }
+    .ss-chip-row {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; padding-top: 9px;
+      border-top: 1px solid rgba(255,255,255,0.12);
+    }
+    .ss-kpi-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+      border-radius: 7px; font-size: 0.77rem; background: rgba(15, 23, 42, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .ss-chip-label { color: #cbd5e1; font-weight: 500; }
+    .ss-chip-val { font-family: 'JetBrains Mono', monospace; font-weight: 700; color: #fff; }
+    .ss-chip-green .ss-chip-val { color: #86efac; }
+    .ss-chip-red .ss-chip-val   { color: #fca5a5; }
+    .ss-chip-blue .ss-chip-val  { color: #7dd3fc; }
+
+    /* Tabs & Panels */
+    .card-panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+    .tab-bar {
+      display: flex; gap: 6px; border-bottom: 1px solid var(--border);
+      padding-bottom: 10px; margin-bottom: 14px; flex-wrap: wrap;
+    }
+    .tab-btn {
+      padding: 9px 16px; border-radius: 9px; border: 1px solid var(--border);
+      background: #f1f5f9; color: var(--text-main); font-weight: 600; font-size: 0.88rem;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .tab-btn:hover { background: #e2e8f0; }
+    .tab-btn.active {
+      background: var(--blue); color: #fff; border-color: var(--blue);
+      box-shadow: 0 4px 12px -2px rgba(37, 99, 235, 0.35);
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* 3-Step Workflow Strip */
+    .ss-workflow-strip {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px; margin-bottom: 14px;
+    }
+    @media (max-width: 760px) { .ss-workflow-strip { grid-template-columns: 1fr; } }
+    .ss-step-box {
+      display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px;
+      border-radius: 10px; background: rgba(59, 130, 246, 0.06);
+      border: 1px solid rgba(59, 130, 246, 0.22);
+    }
+    .ss-step-num {
+      width: 23px; height: 23px; border-radius: 6px; background: var(--blue);
+      color: #fff; font-size: 0.76rem; font-weight: 800;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .ss-step-text { font-size: 0.81rem; line-height: 1.36; color: #334155; }
+    .ss-step-text b { display: block; font-size: 0.83rem; color: #0f172a; margin-bottom: 2px; }
+
+    /* Media Viewports */
+    .media-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 12px;
+    }
+    @media (max-width: 760px) { .media-grid { grid-template-columns: 1fr; } }
+    .viewport-box {
+      border: 1px solid var(--border); border-radius: 11px; background: #0f172a;
+      overflow: hidden; display: flex; flex-direction: column;
+    }
+    .viewport-label {
+      background: #1e293b; color: #e2e8f0; font-size: 0.78rem; font-weight: 600;
+      padding: 7px 12px; border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .viewport-stage {
+      height: 370px; display: flex; align-items: center; justify-content: center;
+      position: relative; background: #090d16;
+    }
+    .viewport-stage canvas, .viewport-stage img, .viewport-stage video {
+      max-width: 100%; max-height: 100%; object-fit: contain;
+    }
+
+    /* Buttons & Inputs */
+    .action-row {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px;
+    }
+    .btn {
+      padding: 10px 16px; border-radius: 9px; font-weight: 600; font-size: 0.87rem;
+      border: 1px solid transparent; cursor: pointer; display: inline-flex;
+      align-items: center; gap: 7px; transition: all 0.15s;
+    }
+    .btn-primary { background: var(--blue); color: #fff; }
+    .btn-primary:hover { background: var(--blue-hover); }
+    .btn-secondary { background: #f1f5f9; color: #0f172a; border-color: #cbd5e1; }
+    .btn-secondary:hover { background: #e2e8f0; }
+    .btn-danger { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
+    .btn-danger:hover { background: #fecaca; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    /* Sample Thumbnails & Video Cards */
+    .samples-title {
+      font-size: 0.81rem; font-weight: 700; color: var(--text-muted);
+      text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 8px;
+    }
+    .thumb-strip {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px;
+    }
+    @media (max-width: 760px) { .thumb-strip { grid-template-columns: repeat(2, 1fr); } }
+    .thumb-card {
+      border: 2px solid var(--border); border-radius: 10px; overflow: hidden;
+      cursor: pointer; background: #fff; transition: all 0.15s; text-align: center;
+    }
+    .thumb-card:hover, .thumb-card.active {
+      border-color: var(--blue); transform: translateY(-2px);
+      box-shadow: 0 6px 14px -4px rgba(37, 99, 235, 0.25);
+    }
+    .thumb-card img { width: 100%; height: 84px; object-fit: cover; display: block; }
+    .thumb-card span {
+      display: block; font-size: 0.74rem; font-weight: 600; padding: 5px 6px;
+      color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .video-card {
+      padding: 9px 10px; border: 2px solid var(--border); border-radius: 10px;
+      background: #f8fafc; cursor: pointer; font-size: 0.77rem; line-height: 1.35;
+      transition: all 0.15s;
+    }
+    .video-card:hover, .video-card.active {
+      border-color: var(--blue); background: #eff6ff;
+    }
+    .video-card code {
+      font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 0.74rem; color: var(--blue);
+    }
+
+    /* Sidebar Sections */
+    .ss-section-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 12px; margin: 10px 0 8px; border-radius: 9px;
+      background: linear-gradient(90deg, #0f172a 0%, #1e293b 100%);
+      border-left: 3px solid #38bdf8; color: #f8fafc;
+      font-size: 0.80rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+    }
+    .ss-section-header:first-child { margin-top: 0; }
+    .ss-section-tag {
+      font-family: 'JetBrains Mono', monospace; font-size: 0.70rem; color: #94a3b8; font-weight: 500;
+    }
+    .metrics-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;
+    }
+    .metric-card {
+      border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; background: #f8fafc;
+    }
+    .metric-card.full { grid-column: 1 / -1; }
+    .metric-label { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); margin-bottom: 3px; }
+    .metric-val {
+      font-family: 'JetBrains Mono', monospace; font-size: 0.95rem; font-weight: 700; color: #0f172a;
+    }
+
+    /* Sliders */
+    .control-group {
+      border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+      background: #f8fafc; margin-bottom: 10px;
+    }
+    .control-header {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 0.81rem; font-weight: 600; margin-bottom: 4px;
+    }
+    .control-val {
+      font-family: 'JetBrains Mono', monospace; font-weight: 700; color: var(--blue);
+    }
+    .control-group input[type="range"] { width: 100%; accent-color: var(--blue); cursor: pointer; }
+    .control-hint { font-size: 0.74rem; color: var(--text-muted); margin-top: 3px; }
+
+    /* Gallery & Table */
+    .gallery-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px; max-height: 220px; overflow-y: auto;
+      border: 1px solid var(--border); border-radius: 10px; padding: 8px;
+      background: #f8fafc; margin-bottom: 10px;
+    }
+    .gallery-item {
+      border: 1px solid #cbd5e1; border-radius: 7px; overflow: hidden;
+      background: #0f172a; cursor: pointer; position: relative;
+    }
+    .gallery-item img { width: 100%; height: 86px; object-fit: cover; display: block; }
+    .gallery-item span {
+      display: block; font-family: 'JetBrains Mono', monospace; font-size: 0.67rem;
+      color: #e2e8f0; padding: 3px 5px; background: rgba(15, 23, 42, 0.9);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .table-wrap {
+      border: 1px solid var(--border); border-radius: 10px; overflow-x: auto;
+      max-height: 215px; overflow-y: auto; background: #fff;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.76rem; }
+    th, td {
+      padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border);
+      font-family: 'JetBrains Mono', monospace; white-space: nowrap;
+    }
+    th { background: #f1f5f9; font-weight: 700; color: #334155; position: sticky; top: 0; }
+    tr:hover td { background: #f8fafc; }
+
+    .ss-footer {
+      margin-top: 18px; padding: 13px 18px; border-radius: 12px;
+      background: #fff; border: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; font-size: 0.79rem; color: var(--text-muted);
+    }
+    .progress-bar-wrap {
+      width: 100%; height: 8px; background: #e2e8f0; border-radius: 999px;
+      overflow: hidden; margin-bottom: 10px; display: none;
+    }
+    .progress-bar-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #38bdf8);
+      transition: width 0.12s;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Top Header Shell -->
+    <div class="ss-shell">
+      <div class="ss-navbar">
+        <div class="ss-brand">
+          <div class="ss-logo-badge">SS</div>
+          <div>
+            <div class="ss-brand-title">
+              SiteSentinel
+              <span class="ss-version-tag">YOLOv8s + Verifier</span>
+            </div>
+            <div class="ss-brand-sub">
+              Construction Hard-Hat Detection, Headgear Verification &amp; Multi-Frame Violation Logging
+            </div>
+          </div>
+        </div>
+        <div class="ss-nav-meta">
+          <span class="ss-meta-pill"><span id="engineDot" class="ss-pulse-dot"></span> <span id="engineStatusText">Loading ONNX Models...</span></span>
+          <span class="ss-meta-pill">Test mAP@0.5: 84.03%</span>
+          <span class="ss-meta-pill">Verifier Acc: 98.98%</span>
+          <a class="ss-meta-pill" href="https://github.com/Ajay252005/Sitesentinal" target="_blank" rel="noopener">GitHub Repo ↗</a>
+        </div>
+      </div>
+
+      <div class="ss-policy-grid">
+        <div class="ss-policy-card ss-card-green">
+          <div class="ss-policy-head">
+            <span class="ss-policy-title">Compliant Headgear</span>
+            <span class="ss-policy-tag">Class 0 · helmet</span>
+          </div>
+          <div class="ss-policy-desc">
+            Only <b>rigid safety hard hats</b> are marked compliant. Candidate boxes are checked by YOLOv8s and our 3-class MobileNetV3 headgear classifier.
+          </div>
+        </div>
+        <div class="ss-policy-card ss-card-red">
+          <div class="ss-policy-head">
+            <span class="ss-policy-title">Safety Violation</span>
+            <span class="ss-policy-tag">Class 1 · no_helmet</span>
+          </div>
+          <div class="ss-policy-desc">
+            <b>Bare heads, baseball caps, turbans, scarves, hoodies, and beanies</b> do not provide impact protection and are flagged as violations.
+          </div>
+        </div>
+        <div class="ss-policy-card ss-card-blue">
+          <div class="ss-policy-head">
+            <span class="ss-policy-title">Multi-Frame Confirmation</span>
+            <span class="ss-policy-tag">8 Frames · 45f Cooldown</span>
+          </div>
+          <div class="ss-policy-desc">
+            Filters single-frame false alarms by confirming an alert after <b>8 consecutive violation frames</b> (~0.27s), saving a photo snapshot and CSV row.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="main-grid">
+      <!-- LEFT COLUMN -->
+      <div>
+        <div id="statusBanner" class="ss-status-banner ss-banner-info">
+          <div class="ss-banner-top">
+            <span id="bannerPill" class="ss-status-pill ss-pill-info">LOADING MODELS</span>
+            <span id="bannerTitle" class="ss-banner-title">Initializing YOLOv8s &amp; MobileNetV3 Headgear Verifier...</span>
+          </div>
+          <div id="bannerSub" class="ss-banner-sub">
+            Downloading trained ONNX weights (<code>models/best.onnx</code> + <code>models/headgear_verifier.onnx</code>) into browser WebAssembly memory.
+          </div>
+          <div id="bannerChips" class="ss-chip-row" style="display:none;"></div>
+        </div>
+
+        <div class="card-panel">
+          <div class="tab-bar">
+            <button class="tab-btn active" onclick="switchTab('photo', this)">1. Photo Inspection</button>
+            <button class="tab-btn" onclick="switchTab('video', this)">2. Video Stream Monitor</button>
+            <button class="tab-btn" onclick="switchTab('webcam', this)">3. Live Webcam Feed</button>
+          </div>
+
+          <!-- TAB 1: PHOTO INSPECTION -->
+          <div id="tab-photo" class="tab-pane active">
+            <div class="ss-workflow-strip">
+              <div class="ss-step-box">
+                <span class="ss-step-num">1</span>
+                <div class="ss-step-text"><b>Upload or Pick Sample</b>Drop a site photo or click one of the sample thumbnails below.</div>
+              </div>
+              <div class="ss-step-box">
+                <span class="ss-step-num">2</span>
+                <div class="ss-step-text"><b>Headgear Check</b>Runs automatically on load. Green = hard hat; Red = bare head, cap, turban, or scarf.</div>
+              </div>
+              <div class="ss-step-box">
+                <span class="ss-step-num">3</span>
+                <div class="ss-step-text"><b>Adjust Threshold or Log</b>Move the Confidence slider on the right to re-score, or check the box to log to CSV.</div>
+              </div>
+            </div>
+
+            <div class="media-grid">
+              <div class="viewport-box">
+                <div class="viewport-label">
+                  <span>Input Photo</span>
+                  <label style="cursor:pointer; color:#38bdf8;">Upload Image <input type="file" id="photoFileInput" accept="image/*" style="display:none;" /></label>
+                </div>
+                <div class="viewport-stage">
+                  <img id="photoInputPreview" alt="Input Preview" style="display:none;" />
+                  <span id="photoPlaceholder" style="color:#64748b; font-size:0.85rem;">Click a sample below or upload an image</span>
+                </div>
+              </div>
+              <div class="viewport-box">
+                <div class="viewport-label">
+                  <span>Detection Output (Green = Helmet, Red = No Helmet)</span>
+                  <span id="photoDimsLabel" style="color:#94a3b8; font-family:'JetBrains Mono',monospace;"></span>
+                </div>
+                <div class="viewport-stage">
+                  <canvas id="photoOutputCanvas"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <div class="action-row">
+              <button id="runPhotoBtn" class="btn btn-primary" onclick="runPhotoDetection()">Run Detection on Photo</button>
+              <label style="font-size:0.83rem; color:#334155; display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" id="logSinglePhotoChk" />
+                Append single-photo violations to CSV log &amp; snapshot gallery
+              </label>
+            </div>
+
+            <div class="samples-title">Sample Site Photos (Click to Run)</div>
+            <div class="thumb-strip">
+              <div class="thumb-card" onclick="loadSamplePhoto('assets/samples/sample_site_1.jpg', this)">
+                <img src="assets/samples/sample_site_1.jpg" alt="Sample 1" />
+                <span>Crew Mixed #1</span>
+              </div>
+              <div class="thumb-card" onclick="loadSamplePhoto('assets/samples/sample_site_2.jpg', this)">
+                <img src="assets/samples/sample_site_2.jpg" alt="Sample 2" />
+                <span>Crew Mixed #2</span>
+              </div>
+              <div class="thumb-card" onclick="loadSamplePhoto('assets/samples/sample_site_3.jpg', this)">
+                <img src="assets/samples/sample_site_3.jpg" alt="Sample 3" />
+                <span>Site Inspection #3</span>
+              </div>
+              <div class="thumb-card" onclick="loadSamplePhoto('assets/samples/sample_external_site.jpg', this)">
+                <img src="assets/samples/sample_external_site.jpg" alt="External Site" />
+                <span>External Worker</span>
+              </div>
+              <div class="thumb-card" onclick="loadSamplePhoto('assets/samples/sample_turban_worker.jpg', this)">
+                <img src="assets/samples/sample_turban_worker.jpg" alt="Turban Rejection Test" />
+                <span>Turban Check (No Helmet)</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: VIDEO STREAM MONITOR -->
+          <div id="tab-video" class="tab-pane">
+            <div class="ss-workflow-strip">
+              <div class="ss-step-box">
+                <span class="ss-step-num">1</span>
+                <div class="ss-step-text"><b>Load Video Clip</b>Upload an <code>.mp4</code> / <code>.webm</code> file or choose one of the 5 test videos below.</div>
+              </div>
+              <div class="ss-step-box">
+                <span class="ss-step-num">2</span>
+                <div class="ss-step-text"><b>8-Frame Confirmation</b>Click <b>Run Video Monitor</b>. Transient flickers (&lt;8 frames) are ignored.</div>
+              </div>
+              <div class="ss-step-box">
+                <span class="ss-step-num">3</span>
+                <div class="ss-step-text"><b>Inspect Snapshots &amp; CSV</b>Confirmed violations trigger a red alert banner, save a JPEG, and log a CSV row.</div>
+              </div>
+            </div>
+
+            <div id="videoProgressWrap" class="progress-bar-wrap">
+              <div id="videoProgressFill" class="progress-bar-fill"></div>
+            </div>
+
+            <div class="media-grid">
+              <div class="viewport-box">
+                <div class="viewport-label">
+                  <span>Input Video Stream</span>
+                  <label style="cursor:pointer; color:#38bdf8;">Upload Video <input type="file" id="videoFileInput" accept="video/*" style="display:none;" /></label>
+                </div>
+                <div class="viewport-stage">
+                  <video id="videoSourceEl" controls playsinline muted style="width:100%; height:100%;"></video>
+                </div>
+              </div>
+              <div class="viewport-box">
+                <div class="viewport-label">
+                  <span>Annotated Output Stream (Live HUD &amp; 8-Frame Alerting)</span>
+                  <span id="videoFrameCounter" style="color:#94a3b8; font-family:'JetBrains Mono',monospace;">Frame 0</span>
+                </div>
+                <div class="viewport-stage">
+                  <canvas id="videoOutputCanvas"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <div class="action-row">
+              <button id="runVideoBtn" class="btn btn-primary" onclick="startVideoMonitor()">Run Video Monitor (8-Frame Confirmation)</button>
+              <button id="stopVideoBtn" class="btn btn-secondary" onclick="stopVideoMonitor()" disabled>Stop Video</button>
+            </div>
+
+            <div class="samples-title">5 Ground-Truth Test Videos (Click to Load Clip, Then Click 'Run Video Monitor')</div>
+            <div class="thumb-strip">
+              <div class="video-card" onclick="loadSampleVideo('assets/violation_test_set/video4_multi_person_mixed.mp4', 'video4_multi_person_mixed.mp4', this)">
+                <code>video4_mixed</code><br /><b>Mixed Crew</b><br />Expected: <b>2 Alerts</b>
+              </div>
+              <div class="video-card" onclick="loadSampleVideo('assets/violation_test_set/video3_takeoff_and_puton.mp4', 'video3_takeoff_and_puton.mp4', this)">
+                <code>video3_takeoff</code><br /><b>Helmet Off &amp; On</b><br />Expected: <b>2 Alerts</b>
+              </div>
+              <div class="video-card" onclick="loadSampleVideo('assets/violation_test_set/video2_single_long_violation.mp4', 'video2_single_long_violation.mp4', this)">
+                <code>video2_long</code><br /><b>15s Continuous</b><br />Expected: <b>1 Alert</b>
+              </div>
+              <div class="video-card" onclick="loadSampleVideo('assets/violation_test_set/video1_all_helmets.mp4', 'video1_all_helmets.mp4', this)">
+                <code>video1_helmets</code><br /><b>All Helmets</b><br />Expected: <b>0 Alerts</b>
+              </div>
+              <div class="video-card" onclick="loadSampleVideo('assets/violation_test_set/video5_quick_walkpast.mp4', 'video5_quick_walkpast.mp4', this)">
+                <code>video5_walkpast</code><br /><b>0.6s Walk-Past</b><br />Expected: <b>0 Alerts</b>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: LIVE WEBCAM FEED -->
+          <div id="tab-webcam" class="tab-pane">
+            <div class="ss-workflow-strip">
+              <div class="ss-step-box">
+                <span class="ss-step-num">1</span>
+                <div class="ss-step-text"><b>Start Camera</b>Click <b>Start Live Webcam</b> below and allow camera access in your browser.</div>
+              </div>
+              <div class="ss-step-box">
+                <span class="ss-step-num">2</span>
+                <div class="ss-step-text"><b>1-Second Live Scan</b>Hard hats show <b>helmet (green)</b>; caps, turbans, scarves &amp; bare heads show <b>no_helmet (red)</b>.</div>
+              </div>
+              <div class="ss-step-box">
+                <span class="ss-step-num">3</span>
+                <div class="ss-step-text"><b>Alert &amp; Snapshot</b>Sustained violations (~1.0s) are logged automatically to the gallery and CSV table.</div>
+              </div>
+            </div>
+
+            <div class="media-grid">
+              <div class="viewport-box">
+                <div class="viewport-label">
+                  <span>Live Camera Input</span>
+                  <span id="webcamResLabel" style="color:#94a3b8; font-family:'JetBrains Mono',monospace;">Standby</span>
+                </div>
+                <div class="viewport-stage">
+                  <video id="webcamVideoEl" autoplay playsinline muted style="width:100%; height:100%;"></video>
+                </div>
+              </div>
+              <div class="viewport-box">
+                <div class="viewport-label">
+                  <span>Annotated Live Output (1-Second Detection Cycle)</span>
+                  <span id="webcamScanBadge" style="color:#38bdf8; font-family:'JetBrains Mono',monospace;">Scan #0</span>
+                </div>
+                <div class="viewport-stage">
+                  <canvas id="webcamOutputCanvas"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <div class="action-row">
+              <button id="startWebcamBtn" class="btn btn-primary" onclick="startWebcam()">Start Live Webcam</button>
+              <button id="stopWebcamBtn" class="btn btn-secondary" onclick="stopWebcam()" disabled>Stop Webcam</button>
+              <button class="btn btn-secondary" onclick="resetWebcamSession()">Reset Session Counter</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT SIDEBAR -->
+      <div class="card-panel">
+        <div class="ss-section-header">
+          <span>01 · Live Metrics</span>
+          <span class="ss-section-tag">STATUS</span>
+        </div>
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <div class="metric-label">Processing Speed (FPS)</div>
+            <div id="metricFps" class="metric-val">Ready</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Confirmed Violations (Current / Total)</div>
+            <div id="metricViolations" class="metric-val">0 in run (0 total)</div>
+          </div>
+          <div class="metric-card full">
+            <div class="metric-label">Detection Count (Helmet vs. No-Helmet)</div>
+            <div id="metricCompliance" class="metric-val">0 wearing helmet / 0 no-helmet</div>
+          </div>
+        </div>
+
+        <div class="ss-section-header">
+          <span>02 · Detection Parameters</span>
+          <span class="ss-section-tag">CONTROLS</span>
+        </div>
+        <div class="control-group">
+          <div class="control-header">
+            <span>Confidence Threshold (<code>--conf</code>)</span>
+            <span id="confValLabel" class="control-val">0.35</span>
+          </div>
+          <input type="range" id="confSlider" min="0.10" max="0.90" step="0.05" value="0.35" oninput="onConfChange(this.value)" />
+          <div class="control-hint">Default: 0.35 (F1 peak). Lower to 0.25 for distant cameras; raise to 0.50+ for strict filtering.</div>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="control-group" style="margin-bottom:0;">
+            <div class="control-header">
+              <span>Confirm Frames</span>
+              <span id="confirmValLabel" class="control-val">8</span>
+            </div>
+            <input type="range" id="confirmSlider" min="1" max="20" step="1" value="8" oninput="document.getElementById('confirmValLabel').textContent=this.value" />
+          </div>
+          <div class="control-group" style="margin-bottom:0;">
+            <div class="control-header">
+              <span>Cooldown Frames</span>
+              <span id="cooldownValLabel" class="control-val">45</span>
+            </div>
+            <input type="range" id="cooldownSlider" min="10" max="90" step="5" value="45" oninput="document.getElementById('cooldownValLabel').textContent=this.value" />
+          </div>
+        </div>
+
+        <div class="ss-section-header">
+          <span>03 · Violation Evidence &amp; CSV Log</span>
+          <span class="ss-section-tag">RECORDS</span>
+        </div>
+        <div class="action-row" style="margin-bottom:8px;">
+          <button class="btn btn-secondary" style="padding:6px 11px; font-size:0.78rem;" onclick="downloadCsvLog()">Download violations.csv</button>
+          <button class="btn btn-danger" style="padding:6px 11px; font-size:0.78rem;" onclick="clearAllLogs()">Clear Saved Logs</button>
+        </div>
+
+        <div class="metric-label" style="margin-bottom:5px;">Saved Violation Snapshots (Click to Enlarge)</div>
+        <div id="evidenceGallery" class="gallery-grid">
+          <div style="grid-column:1/-1; text-align:center; padding:18px; color:#94a3b8; font-size:0.78rem;">
+            No violations logged yet. Run a video or photo check to capture evidence snapshots.
+          </div>
+        </div>
+
+        <div class="metric-label" style="margin-bottom:5px;">Violation Log Table (Newest First)</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Timestamp</th>
+                <th>Source</th>
+                <th>Frame</th>
+                <th>Time(s)</th>
+                <th>No-Helmet</th>
+                <th>Helmet</th>
+                <th>Conf</th>
+              </tr>
+            </thead>
+            <tbody id="csvTableBody">
+              <tr><td colspan="8" style="text-align:center; color:#94a3b8; padding:14px;">0 rows logged</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="ss-footer">
+      <span><b>SiteSentinel</b> · YOLOv8s + YOLOv8n-Pose + MobileNetV3 Headgear Verifier (ONNX Runtime Web)</span>
+      <span>5,000-Image Dataset · 84.03% Test mAP@0.5 · 8-Frame Violation Confirmation</span>
+    </div>
+  </div>
+
+<script>
+  // ============================================================================
+  // ONNX RUNTIME WEB ENGINE: YOLOv8s + YOLOv8n-Pose + MobileNetV3 Headgear Verifier
+  // ============================================================================
+  let yoloSession = null;
+  let verifierSession = null;
+  let poseSession = null;
+  let modelsReady = false;
+
+  const IMAGENET_MEAN = [0.485, 0.456, 0.406];
+  const IMAGENET_STD  = [0.229, 0.224, 0.225];
+  const INFER_SIZE = 480; // Default CPU/Web resolution from speed-accuracy benchmark (83.81% mAP@0.5)
+
+  // Persistent violation records in browser session
+  let violationLog = [];
+  let currentPhotoImg = null;
+  let currentPhotoName = "uploaded_photo.jpg";
+
+  // Video & Webcam state
+  let videoRunning = false;
+  let videoSourceName = "sample_video.mp4";
+  let webcamStream = null;
+  let webcamRunning = false;
+  let webcamState = null;
+
+  class ViolationEngine {
+    constructor(confirmFrames, cooldownFrames, sourceName) {
+      this.confirmFrames = confirmFrames;
+      this.cooldownFrames = cooldownFrames;
+      this.resetClearFrames = 4;
+      this.sourceName = sourceName;
+      this.consecutiveNoHelmet = 0;
+      this.clearStreak = 0;
+      this.cooldownRemaining = 0;
+      this.episodeActive = false;
+      this.alertBannerRemaining = 0;
+      this.sessionViolations = 0;
+    }
+
+    step(frameIdx, videoSec, nHelmets, nNoHelmets, maxNhConf, forceConfirm = false) {
+      if (this.cooldownRemaining > 0) this.cooldownRemaining--;
+      if (this.alertBannerRemaining > 0) this.alertBannerRemaining--;
+
+      let triggered = false;
+      if (nNoHelmets > 0) {
+        this.consecutiveNoHelmet++;
+        this.clearStreak = 0;
+        if ((this.consecutiveNoHelmet >= this.confirmFrames || forceConfirm) && !this.episodeActive && this.cooldownRemaining === 0) {
+          triggered = true;
+          this.episodeActive = true;
+          this.cooldownRemaining = this.cooldownFrames;
+          this.alertBannerRemaining = 18;
+          this.sessionViolations++;
+        }
+      } else {
+        this.clearStreak++;
+        this.consecutiveNoHelmet = 0;
+        if (this.clearStreak >= this.resetClearFrames) {
+          this.episodeActive = false;
+        }
+      }
+      return triggered;
+    }
+  }
+
+  async function initModels() {
+    try {
+      ort.env.wasm.numThreads = Math.min(4, navigator.hardwareConcurrency || 2);
+      ort.env.wasm.simd = true;
+
+      setStatusBanner("info", "LOADING MODELS", "Downloading Trained ONNX Weights...",
+        "Loading YOLOv8s detector (models/best.onnx) and MobileNetV3 Headgear Verifier (models/headgear_verifier.onnx)...");
+
+      const [ySess, vSess] = await Promise.all([
+        ort.InferenceSession.create("models/best.onnx", { executionProviders: ["wasm"] }),
+        ort.InferenceSession.create("models/headgear_verifier.onnx", { executionProviders: ["wasm"] })
+      ]);
+      yoloSession = ySess;
+      verifierSession = vSess;
+
+      // Load pose model in background for close-up webcam fallback
+      ort.InferenceSession.create("models/yolov8n-pose.onnx", { executionProviders: ["wasm"] })
+        .then(pSess => { poseSession = pSess; })
+        .catch(() => {});
+
+      modelsReady = true;
+      document.getElementById("engineDot").classList.add("ready");
+      document.getElementById("engineStatusText").textContent = "Runtime: ONNX WebAssembly (Ready)";
+      setStatusBanner("info", "READY", "Models Loaded — Select a Sample Photo, Video, or Live Webcam",
+        "YOLOv8s (84.03% mAP@0.5) and 3-Class MobileNetV3 Headgear Verifier (98.98% accuracy) are active in your browser.");
+
+      // Auto-load the first sample photo so the user sees live detections immediately
+      const firstThumb = document.querySelector(".thumb-card");
+      loadSamplePhoto("assets/samples/sample_site_1.jpg", firstThumb);
+    } catch (err) {
+      console.error("ONNX Load Error:", err);
+      document.getElementById("engineStatusText").textContent = "Model Load Error";
+      setStatusBanner("danger", "MODEL ERROR", "Could Not Load ONNX Weights", String(err));
+    }
+  }
+
+  // ============================================================================
+  // GEOMETRY & NMS HELPERS
+  // ============================================================================
+  function computeIoU(a, b) {
+    const x1 = Math.max(a[0], b[0]);
+    const y1 = Math.max(a[1], b[1]);
+    const x2 = Math.min(a[2], b[2]);
+    const y2 = Math.min(a[3], b[3]);
+    const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+    if (inter <= 0) return 0;
+    const areaA = Math.max(1, (a[2] - a[0]) * (a[3] - a[1]));
+    const areaB = Math.max(1, (b[2] - b[0]) * (b[3] - b[1]));
+    return inter / (areaA + areaB - inter);
+  }
+
+  function nmsBoxes(boxes, iouThresh = 0.45) {
+    boxes.sort((a, b) => b.conf - a.conf);
+    const kept = [];
+    for (const box of boxes) {
+      let overlap = false;
+      for (const k of kept) {
+        if (computeIoU(box.xyxy, k.xyxy) >= iouThresh) {
+          overlap = true;
+          break;
+        }
+      }
+      if (!overlap) kept.push(box);
+    }
+    return kept;
+  }
+
+  function deduplicateSameHead(helmets, noHelmets, iouThresh = 0.45) {
+    const all = [...helmets, ...noHelmets].sort((a, b) => b.conf - a.conf);
+    const kept = [];
+    for (const cand of all) {
+      let duplicate = false;
+      for (const prev of kept) {
+        if (computeIoU(cand.xyxy, prev.xyxy) >= iouThresh) {
+          duplicate = true;
+          break;
+        }
+      }
+      if (!duplicate) kept.push(cand);
+    }
+    return {
+      helmets: kept.filter(b => b.cid === 0),
+      noHelmets: kept.filter(b => b.cid === 1)
+    };
+  }
+
+  // ============================================================================
+  // HEADGEAR VERIFIER (128x128 MobileNetV3: 0=helmet, 1=bare, 2=turban/cap/scarf)
+  // ============================================================================
+  const cropCanvas = document.createElement("canvas");
+  cropCanvas.width = 128;
+  cropCanvas.height = 128;
+  const cropCtx = cropCanvas.getContext("2d", { willReadFrequently: true });
+
+  async function classifyHeadCrop(sourceElOrCanvas, srcW, srcH, xyxy, padFrac = 0.14) {
+    if (!verifierSession) return null;
+    const [x1, y1, x2, y2] = xyxy;
+    const bw = x2 - x1, bh = y2 - y1;
+    if (bw < 14 || bh < 14) return null;
+    const px = Math.floor(bw * padFrac), py = Math.floor(bh * padFrac);
+    const cx1 = Math.max(0, x1 - px), cy1 = Math.max(0, y1 - py);
+    const cx2 = Math.min(srcW, x2 + px), cy2 = Math.min(srcH, y2 + py);
+    const cw = cx2 - cx1, ch = cy2 - cy1;
+    if (cw < 14 || ch < 14) return null;
+
+    cropCtx.clearRect(0, 0, 128, 128);
+    cropCtx.drawImage(sourceElOrCanvas, cx1, cy1, cw, ch, 0, 0, 128, 128);
+    const imgData = cropCtx.getImageData(0, 0, 128, 128).data;
+
+    const floatData = new Float32Array(3 * 128 * 128);
+    const plane = 128 * 128;
+    for (let i = 0; i < plane; i++) {
+      const r = imgData[i * 4] / 255.0;
+      const g = imgData[i * 4 + 1] / 255.0;
+      const b = imgData[i * 4 + 2] / 255.0;
+      floatData[i]             = (r - IMAGENET_MEAN[0]) / IMAGENET_STD[0];
+      floatData[plane + i]     = (g - IMAGENET_MEAN[1]) / IMAGENET_STD[1];
+      floatData[2 * plane + i] = (b - IMAGENET_MEAN[2]) / IMAGENET_STD[2];
+    }
+
+    const tensor = new ort.Tensor("float32", floatData, [1, 3, 128, 128]);
+    const out = await verifierSession.run({ input: tensor });
+    const logits = out.logits.data;
+    const maxL = Math.max(logits[0], logits[1], logits[2]);
+    const e0 = Math.exp(logits[0] - maxL);
+    const e1 = Math.exp(logits[1] - maxL);
+    const e2 = Math.exp(logits[2] - maxL);
+    const sum = e0 + e1 + e2;
+    return {
+      pHelmet: e0 / sum,
+      pBare: e1 / sum,
+      pTurban: e2 / sum
+    };
+  }
+
+  // ============================================================================
+  // YOLOv8s + POSE + HEADGEAR VERIFIER PIPELINE
+  // ============================================================================
+  const letterCanvas = document.createElement("canvas");
+  const letterCtx = letterCanvas.getContext("2d", { willReadFrequently: true });
+
+  async function detectAndVerifyFrame(sourceEl, srcW, srcH, confThresh, enablePose = false) {
+    if (!yoloSession) return { helmets: [], noHelmets: [] };
+
+    const sz = INFER_SIZE;
+    letterCanvas.width = sz;
+    letterCanvas.height = sz;
+
+    const scale = Math.min(sz / srcW, sz / srcH);
+    const nw = Math.round(srcW * scale);
+    const nh = Math.round(srcH * scale);
+    const padX = Math.floor((sz - nw) / 2);
+    const padY = Math.floor((sz - nh) / 2);
+
+    letterCtx.fillStyle = "rgb(114, 114, 114)";
+    letterCtx.fillRect(0, 0, sz, sz);
+    letterCtx.drawImage(sourceEl, 0, 0, srcW, srcH, padX, padY, nw, nh);
+
+    const imgData = letterCtx.getImageData(0, 0, sz, sz).data;
+    const plane = sz * sz;
+    const inputFloat = new Float32Array(3 * plane);
+    for (let i = 0; i < plane; i++) {
+      inputFloat[i]             = imgData[i * 4] / 255.0;
+      inputFloat[plane + i]     = imgData[i * 4 + 1] / 255.0;
+      inputFloat[2 * plane + i] = imgData[i * 4 + 2] / 255.0;
+    }
+
+    const inputTensor = new ort.Tensor("float32", inputFloat, [1, 3, sz, sz]);
+    const outMap = await yoloSession.run({ images: inputTensor });
+    const out = outMap.output0.data;
+    const numAnchors = outMap.output0.dims[2];
+
+    let rawHelmets = [];
+    let rawNoHelmets = [];
+
+    for (let i = 0; i < numAnchors; i++) {
+      const s0 = out[4 * numAnchors + i];
+      const s1 = out[5 * numAnchors + i];
+      const cid = s0 >= s1 ? 0 : 1;
+      const conf = cid === 0 ? s0 : s1;
+      if (conf < confThresh) continue;
+
+      const cx = out[0 * numAnchors + i];
+      const cy = out[1 * numAnchors + i];
+      const w  = out[2 * numAnchors + i];
+      const h  = out[3 * numAnchors + i];
+
+      const x1 = Math.max(0, Math.min(srcW, Math.round((cx - w / 2 - padX) / scale)));
+      const y1 = Math.max(0, Math.min(srcH, Math.round((cy - h / 2 - padY) / scale)));
+      const x2 = Math.max(0, Math.min(srcW, Math.round((cx + w / 2 - padX) / scale)));
+      const y2 = Math.max(0, Math.min(srcH, Math.round((cy + h / 2 - padY) / scale)));
+      if ((x2 - x1) < 8 || (y2 - y1) < 8) continue;
+
+      if (cid === 0) rawHelmets.push({ cid: 0, conf, xyxy: [x1, y1, x2, y2] });
+      else rawNoHelmets.push({ cid: 1, conf, xyxy: [x1, y1, x2, y2] });
+    }
+
+    rawHelmets = nmsBoxes(rawHelmets, 0.45);
+    rawNoHelmets = nmsBoxes(rawNoHelmets, 0.45);
+
+    // Verify candidate helmet boxes with MobileNetV3 Headgear Verifier
+    const verifiedHelmets = [];
+    for (const hBox of rawHelmets) {
+      const vRes = await classifyHeadCrop(sourceEl, srcW, srcH, hBox.xyxy, 0.14);
+      const [x1, y1, x2, y2] = hBox.xyxy;
+      const boxScale = Math.max((x2 - x1) / srcW, (y2 - y1) / srcH);
+      if (vRes) {
+        const isCovering = vRes.pTurban >= 0.35 && vRes.pTurban > vRes.pHelmet;
+        const isBare = (vRes.pBare >= 0.60 && vRes.pBare > vRes.pHelmet) ||
+                       ((vRes.pTurban + vRes.pBare) >= 0.62 && (hBox.conf < 0.72 || boxScale >= 0.13));
+        if (isCovering || isBare) {
+          rawNoHelmets.push({
+            cid: 1,
+            conf: Math.min(0.99, Math.max(hBox.conf, vRes.pTurban + vRes.pBare)),
+            xyxy: hBox.xyxy
+          });
+          continue;
+        }
+      }
+      verifiedHelmets.push(hBox);
+    }
+
+    let { helmets, noHelmets } = deduplicateSameHead(verifiedHelmets, rawNoHelmets, 0.45);
+
+    // Pose keypoint fallback for close-up webcam / turban portrait when no boxes found
+    if (poseSession && (enablePose || (helmets.length === 0 && noHelmets.length === 0))) {
+      try {
+        const pOutMap = await poseSession.run({ images: inputTensor });
+        const pData = pOutMap.output0.data;
+        const pAnchors = pOutMap.output0.dims[2];
+        let bestPerson = null;
+        for (let i = 0; i < pAnchors; i++) {
+          const pConf = pData[4 * pAnchors + i];
+          if (pConf < 0.40) continue;
+          if (!bestPerson || pConf > bestPerson.conf) {
+            const kpts = [];
+            for (let k = 0; k < 7; k++) {
+              const kx = (pData[(5 + k * 3) * pAnchors + i] - padX) / scale;
+              const ky = (pData[(5 + k * 3 + 1) * pAnchors + i] - padY) / scale;
+              const kc = pData[(5 + k * 3 + 2) * pAnchors + i];
+              kpts.push([kx, ky, kc]);
+            }
+            bestPerson = { conf: pConf, kpts };
+          }
+        }
+        if (bestPerson) {
+          const facePts = bestPerson.kpts.slice(0, 5).filter(p => p[2] >= 0.38);
+          if (facePts.length >= 2) {
+            const fx = facePts.map(p => p[0]);
+            const fy = facePts.map(p => p[1]);
+            const cx = fx.reduce((a, b) => a + b, 0) / fx.length;
+            const cy = fy.reduce((a, b) => a + b, 0) / fy.length;
+            const span = Math.max(
+              Math.max(...fx) - Math.min(...fx),
+              Math.max(...fy) - Math.min(...fy),
+              Math.min(srcW, srcH) * 0.16
+            );
+            const r = span * 1.15;
+            const hb = [
+              Math.max(0, Math.round(cx - r)),
+              Math.max(0, Math.round(cy - r * 1.25)),
+              Math.min(srcW, Math.round(cx + r)),
+              Math.min(srcH, Math.round(cy + r * 0.95))
+            ];
+            const overlapsExisting = [...helmets, ...noHelmets].some(b => computeIoU(b.xyxy, hb) >= 0.20);
+            if (!overlapsExisting && (hb[2] - hb[0]) >= 24 && (hb[3] - hb[1]) >= 24) {
+              const vPose = await classifyHeadCrop(sourceEl, srcW, srcH, hb, 0.14);
+              if (vPose) {
+                if (vPose.pHelmet >= 0.65 && vPose.pTurban < 0.25 && vPose.pBare < 0.30) {
+                  helmets.push({ cid: 0, conf: vPose.pHelmet, xyxy: hb });
+                } else {
+                  noHelmets.push({ cid: 1, conf: Math.max(0.55, vPose.pTurban + vPose.pBare), xyxy: hb });
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    return { helmets, noHelmets };
+  }
+
+  // ============================================================================
+  // HUD & BOUNDING BOX RENDERER
+  // ============================================================================
+  function renderAnnotatedCanvas(canvas, sourceEl, srcW, srcH, helmets, noHelmets, fps, engine = null, frameIdx = 1, triggered = false) {
+    canvas.width = srcW;
+    canvas.height = srcH;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(sourceEl, 0, 0, srcW, srcH);
+
+    const drawBox = (box, label, colorHex) => {
+      const [x1, y1, x2, y2] = box.xyxy;
+      ctx.strokeStyle = colorHex;
+      ctx.lineWidth = Math.max(2, Math.round(Math.min(srcW, srcH) / 220));
+      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+      ctx.font = "bold 13px 'JetBrains Mono', monospace";
+      const tw = ctx.measureText(label).width;
+      const th = 20;
+      const ly = y1 > 58 ? y1 - th : Math.min(srcH - th, y2 + 2);
+      ctx.fillStyle = colorHex;
+      ctx.fillRect(x1, ly, tw + 12, th);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(label, x1 + 6, ly + 14);
+    };
+
+    for (const h of helmets) {
+      drawBox(h, `helmet ${h.conf.toFixed(2)}`, "#22c55e");
+    }
+    for (const nh of noHelmets) {
+      drawBox(nh, `no_helmet ${nh.conf.toFixed(2)}`, "#ef4444");
+    }
+
+    // Top HUD Bar
+    ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+    ctx.fillRect(0, 0, srcW, 40);
+    ctx.font = "bold 13px 'JetBrains Mono', monospace";
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillText(`FPS: ${fps.toFixed(1)}`, 12, 25);
+
+    ctx.fillStyle = "#4ade80";
+    ctx.fillText(`Helmet: ${helmets.length}`, 115, 25);
+
+    ctx.fillStyle = noHelmets.length > 0 ? "#f87171" : "#e2e8f0";
+    ctx.fillText(`No Helmet: ${noHelmets.length}`, 225, 25);
+
+    if (engine) {
+      ctx.fillStyle = "#fbbf24";
+      ctx.fillText(`Streak: ${engine.consecutiveNoHelmet}/${engine.confirmFrames}f | Alerts: ${engine.sessionViolations}`, 355, 25);
+    }
+
+    // Red Alert Banner on Confirmed Violation
+    if (triggered || (engine && engine.alertBannerRemaining > 0)) {
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, srcW - 6, srcH - 6);
+
+      ctx.fillStyle = "rgba(185, 28, 28, 0.92)";
+      ctx.fillRect(0, srcH - 42, srcW, 42);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 14px 'JetBrains Mono', monospace";
+      ctx.fillText(`VIOLATION CONFIRMED (Frame #${frameIdx}) - ${noHelmets.length} worker(s) without helmet`, 14, srcH - 16);
+    }
+  }
+
+  // ============================================================================
+  // EVIDENCE SNAPSHOT & CSV LOGGING
+  // ============================================================================
+  function logViolationRecord(canvas, sourceName, frameIdx, videoSec, nH, nNh, maxConf, confirmF, cooldownF) {
+    const id = violationLog.length + 1;
+    const ts = new Date().toISOString();
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.88);
+    const rec = {
+      id,
+      timestamp: ts,
+      type: "NO_HELMET",
+      source: sourceName,
+      frame: frameIdx,
+      videoSec: videoSec.toFixed(2),
+      noHelmet: nNh,
+      helmet: nH,
+      maxConf: maxConf.toFixed(3),
+      confirmFrames: confirmF,
+      cooldownFrames: cooldownF,
+      dataUrl
+    };
+    violationLog.unshift(rec);
+    refreshLogViews();
+  }
+
+  function refreshLogViews() {
+    const gal = document.getElementById("evidenceGallery");
+    const tbody = document.getElementById("csvTableBody");
+
+    if (violationLog.length === 0) {
+      gal.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:18px; color:#94a3b8; font-size:0.78rem;">No violations logged yet. Run a video or photo check to capture evidence snapshots.</div>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color:#94a3b8; padding:14px;">0 rows logged</td></tr>`;
+      return;
+    }
+
+    gal.innerHTML = violationLog.slice(0, 12).map(r => `
+      <div class="gallery-item" onclick="window.open('${r.dataUrl}', '_blank')">
+        <img src="${r.dataUrl}" alt="Violation #${r.id}" />
+        <span>#${r.id} · Frame ${r.frame} (${r.videoSec}s)</span>
+      </div>
+    `).join("");
+
+    tbody.innerHTML = violationLog.map(r => `
+      <tr>
+        <td>#${r.id}</td>
+        <td>${r.timestamp.slice(11, 22)}</td>
+        <td>${r.source}</td>
+        <td>${r.frame}</td>
+        <td>${r.videoSec}s</td>
+        <td style="color:#dc2626; font-weight:700;">${r.noHelmet}</td>
+        <td style="color:#16a34a;">${r.helmet}</td>
+        <td>${r.maxConf}</td>
+      </tr>
+    `).join("");
+  }
+
+  function downloadCsvLog() {
+    const header = "violation_id,timestamp_iso,violation_type,source,frame_number,video_time_sec,no_helmet_count,helmet_count,max_no_helmet_conf,consecutive_frames,cooldown_frames\n";
+    const rows = [...violationLog].reverse().map(r =>
+      `${r.id},${r.timestamp},${r.type},${r.source},${r.frame},${r.videoSec},${r.noHelmet},${r.helmet},${r.maxConf},${r.confirmFrames},${r.cooldownFrames}`
+    ).join("\n");
+    const blob = new Blob([header + rows + "\n"], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "violations.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function clearAllLogs() {
+    violationLog = [];
+    refreshLogViews();
+    document.getElementById("metricViolations").textContent = "0 in run (0 total)";
+    setStatusBanner("info", "LOGS CLEARED", "Violation Log & Snapshot Gallery Reset", "All session violation records have been cleared.");
+  }
+
+  // ============================================================================
+  // UI STATUS BANNER & METRICS
+  // ============================================================================
+  function setStatusBanner(variant, badge, title, subtitle, chips = []) {
+    const banner = document.getElementById("statusBanner");
+    const pill = document.getElementById("bannerPill");
+    banner.className = `ss-status-banner ss-banner-${variant}`;
+    pill.className = `ss-status-pill ss-pill-${variant}`;
+    pill.textContent = badge;
+    document.getElementById("bannerTitle").innerHTML = title;
+    document.getElementById("bannerSub").innerHTML = subtitle;
+
+    const chipRow = document.getElementById("bannerChips");
+    if (chips.length > 0) {
+      chipRow.style.display = "flex";
+      chipRow.innerHTML = chips.map(([lbl, val, col]) => `
+        <span class="ss-kpi-chip ss-chip-${col}">
+          <span class="ss-chip-label">${lbl}:</span>
+          <span class="ss-chip-val">${val}</span>
+        </span>
+      `).join("");
+    } else {
+      chipRow.style.display = "none";
+    }
+  }
+
+  function updateSidebarMetrics(fpsText, violText, compText) {
+    document.getElementById("metricFps").textContent = fpsText;
+    document.getElementById("metricViolations").textContent = violText;
+    document.getElementById("metricCompliance").textContent = compText;
+  }
+
+  function switchTab(mode, btn) {
+    stopVideoMonitor();
+    stopWebcam();
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById(`tab-${mode}`).classList.add("active");
+
+    updateSidebarMetrics("Ready", `0 in run (${violationLog.length} total)`, "0 wearing helmet / 0 no-helmet");
+    if (mode === "video" && !document.getElementById("videoSourceEl").src) {
+      const firstVidCard = document.querySelector(".video-card");
+      loadSampleVideo("assets/violation_test_set/video4_multi_person_mixed.mp4", "video4_multi_person_mixed.mp4", firstVidCard);
+    }
+  }
+
+  function onConfChange(val) {
+    document.getElementById("confValLabel").textContent = Number(val).toFixed(2);
+    if (document.getElementById("tab-photo").classList.contains("active") && currentPhotoImg) {
+      runPhotoDetection();
+    }
+  }
+
+  // ============================================================================
+  // MODE 1: PHOTO INSPECTION
+  // ============================================================================
+  function loadSamplePhoto(url, cardEl) {
+    document.querySelectorAll(".thumb-card").forEach(c => c.classList.remove("active"));
+    if (cardEl) cardEl.classList.add("active");
+    currentPhotoName = url.split("/").pop();
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      currentPhotoImg = img;
+      const prev = document.getElementById("photoInputPreview");
+      prev.src = img.src;
+      prev.style.display = "block";
+      document.getElementById("photoPlaceholder").style.display = "none";
+      document.getElementById("photoDimsLabel").textContent = `${img.naturalWidth}x${img.naturalHeight}`;
+      runPhotoDetection();
+    };
+    img.src = url;
+  }
+
+  document.getElementById("photoFileInput").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    currentPhotoName = file.name;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        currentPhotoImg = img;
+        const prev = document.getElementById("photoInputPreview");
+        prev.src = img.src;
+        prev.style.display = "block";
+        document.getElementById("photoPlaceholder").style.display = "none";
+        document.getElementById("photoDimsLabel").textContent = `${img.naturalWidth}x${img.naturalHeight}`;
+        runPhotoDetection();
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  async function runPhotoDetection() {
+    if (!modelsReady || !currentPhotoImg) return;
+    const conf = parseFloat(document.getElementById("confSlider").value);
+    const t0 = performance.now();
+    const w = currentPhotoImg.naturalWidth;
+    const h = currentPhotoImg.naturalHeight;
+
+    const { helmets, noHelmets } = await detectAndVerifyFrame(currentPhotoImg, w, h, conf, true);
+    const dtMs = performance.now() - t0;
+    const fps = 1000.0 / Math.max(1, dtMs);
+
+    const outCanvas = document.getElementById("photoOutputCanvas");
+    renderAnnotatedCanvas(outCanvas, currentPhotoImg, w, h, helmets, noHelmets, fps);
+
+    if (document.getElementById("logSinglePhotoChk").checked && noHelmets.length > 0) {
+      const maxConf = Math.max(...noHelmets.map(b => b.conf));
+      logViolationRecord(outCanvas, currentPhotoName, 1, 0.0, helmets.length, noHelmets.length, maxConf, 1, 0);
+    }
+
+    const variant = noHelmets.length > 0 ? "danger" : (helmets.length > 0 ? "success" : "info");
+    const badge = noHelmets.length > 0 ? `${noHelmets.length} VIOLATION(S) DETECTED` : (helmets.length > 0 ? "100% PPE COMPLIANT" : "NO WORKERS DETECTED");
+    setStatusBanner(
+      variant,
+      badge,
+      `Photo Inspection Complete — <code>${currentPhotoName}</code> (${w}×${h} px)`,
+      `Evaluated at confidence threshold <b>${conf.toFixed(2)}</b> in <b>${dtMs.toFixed(1)} ms</b> (${fps.toFixed(1)} FPS).`,
+      [
+        ["Wearing Helmet", String(helmets.length), "green"],
+        ["No Helmet", String(noHelmets.length), noHelmets.length > 0 ? "red" : "green"],
+        ["Inference Latency", `${dtMs.toFixed(1)} ms`, "blue"]
+      ]
+    );
+
+    updateSidebarMetrics(
+      `${fps.toFixed(1)} FPS (${dtMs.toFixed(0)} ms)`,
+      `${noHelmets.length} in photo (${violationLog.length} total)`,
+      `${helmets.length} wearing helmet / ${noHelmets.length} no-helmet`
+    );
+  }
+
+  // ============================================================================
+  // MODE 2: VIDEO STREAM MONITOR (8-FRAME CONFIRMATION STATE MACHINE)
+  // ============================================================================
+  function loadSampleVideo(url, name, cardEl) {
+    stopVideoMonitor();
+    document.querySelectorAll(".video-card").forEach(c => c.classList.remove("active"));
+    if (cardEl) cardEl.classList.add("active");
+    videoSourceName = name;
+    const vid = document.getElementById("videoSourceEl");
+    vid.src = url;
+    vid.load();
+    setStatusBanner("info", "VIDEO LOADED", `Loaded <code>${name}</code>`, "Click <b>Run Video Monitor (8-Frame Confirmation)</b> to start multi-frame violation tracking.");
+  }
+
+  document.getElementById("videoFileInput").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    stopVideoMonitor();
+    videoSourceName = file.name;
+    const vid = document.getElementById("videoSourceEl");
+    vid.src = URL.createObjectURL(file);
+    vid.load();
+  });
+
+  function stopVideoMonitor() {
+    videoRunning = false;
+    const vid = document.getElementById("videoSourceEl");
+    vid.pause();
+    document.getElementById("runVideoBtn").disabled = false;
+    document.getElementById("stopVideoBtn").disabled = true;
+    document.getElementById("videoProgressWrap").style.display = "none";
+  }
+
+  async function startVideoMonitor() {
+    if (!modelsReady) return;
+    const vid = document.getElementById("videoSourceEl");
+    if (!vid.src) return;
+
+    videoRunning = true;
+    document.getElementById("runVideoBtn").disabled = true;
+    document.getElementById("stopVideoBtn").disabled = false;
+    document.getElementById("videoProgressWrap").style.display = "block";
+
+    const conf = parseFloat(document.getElementById("confSlider").value);
+    const confirmF = parseInt(document.getElementById("confirmSlider").value, 10);
+    const cooldownF = parseInt(document.getElementById("cooldownSlider").value, 10);
+
+    const engine = new ViolationEngine(confirmF, cooldownF, videoSourceName);
+    const outCanvas = document.getElementById("videoOutputCanvas");
+
+    vid.currentTime = 0;
+    await vid.play().catch(() => {});
+    vid.pause();
+
+    const duration = vid.duration || 20.0;
+    const fpsTarget = 10.0; // Matches 10 FPS benchmark video suite step-by-step
+    const totalFrames = Math.max(1, Math.round(duration * fpsTarget));
+    const w = vid.videoWidth || 640;
+    const h = vid.videoHeight || 640;
+
+    let fpsEma = 24.0;
+    for (let fIdx = 1; fIdx <= totalFrames; fIdx++) {
+      if (!videoRunning) break;
+      const vSec = Math.min(duration - 0.01, (fIdx - 1) / fpsTarget);
+      vid.currentTime = vSec;
+      await new Promise(res => {
+        const onSeek = () => { vid.removeEventListener("seeked", onSeek); res(); };
+        vid.addEventListener("seeked", onSeek);
+        setTimeout(res, 250);
+      });
+
+      const t0 = performance.now();
+      const { helmets, noHelmets } = await detectAndVerifyFrame(vid, w, h, conf, false);
+      const dtMs = performance.now() - t0;
+      const instFps = 1000.0 / Math.max(1, dtMs);
+      fpsEma = fIdx === 1 ? instFps : (0.85 * fpsEma + 0.15 * instFps);
+
+      const maxNhConf = noHelmets.length > 0 ? Math.max(...noHelmets.map(b => b.conf)) : 0.0;
+      const triggered = engine.step(fIdx, vSec, helmets.length, noHelmets.length, maxNhConf, false);
+
+      renderAnnotatedCanvas(outCanvas, vid, w, h, helmets, noHelmets, fpsEma, engine, fIdx, triggered);
+      document.getElementById("videoFrameCounter").textContent = `Frame ${fIdx}/${totalFrames} (${vSec.toFixed(1)}s)`;
+      document.getElementById("videoProgressFill").style.width = `${((fIdx / totalFrames) * 100).toFixed(1)}%`;
+
+      if (triggered) {
+        logViolationRecord(outCanvas, videoSourceName, fIdx, vSec, helmets.length, noHelmets.length, maxNhConf, confirmF, cooldownF);
+      }
+
+      updateSidebarMetrics(
+        `${fpsEma.toFixed(1)} FPS`,
+        `${engine.sessionViolations} in video (${violationLog.length} total)`,
+        `${helmets.length} wearing helmet / ${noHelmets.length} no-helmet`
+      );
+      await new Promise(r => setTimeout(r, 5));
+    }
+
+    stopVideoMonitor();
+    const variant = engine.sessionViolations > 0 ? "danger" : "success";
+    const badge = engine.sessionViolations > 0 ? `${engine.sessionViolations} VIOLATION(S) LOGGED` : "ZERO VIOLATIONS";
+    setStatusBanner(
+      variant,
+      badge,
+      `Video Stream Analysis Complete — <code>${videoSourceName}</code>`,
+      `Confirmed <b>${engine.sessionViolations}</b> sustained violation episode(s) using the <b>${confirmF}-frame confirmation rule</b> with a <b>${cooldownF}-frame cooldown</b>.`,
+      [
+        ["Confirmed Violations", String(engine.sessionViolations), engine.sessionViolations > 0 ? "red" : "green"],
+        ["Processing Speed", `${fpsEma.toFixed(1)} FPS`, "blue"]
+      ]
+    );
+  }
+
+  // ============================================================================
+  // MODE 3: LIVE WEBCAM FEED (1-SECOND REAL-TIME HELMET DETECTION)
+  // ============================================================================
+  function resetWebcamSession() {
+    const confirmF = parseInt(document.getElementById("confirmSlider").value, 10);
+    const cooldownF = parseInt(document.getElementById("cooldownSlider").value, 10);
+    webcamState = {
+      engine: new ViolationEngine(confirmF, cooldownF, "live_webcam"),
+      frameIdx: 0,
+      scanCount: 0,
+      lastScanTs: 0,
+      firstViolTs: 0,
+      lastAlertTs: 0,
+      sessionStartTs: performance.now(),
+      fpsEma: 15.0
+    };
+    updateSidebarMetrics("Ready", `0 in session (${violationLog.length} total)`, "0 wearing helmet / 0 no-helmet");
+  }
+
+  async function startWebcam() {
+    if (!modelsReady) return;
+    try {
+      webcamStream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+        audio: false
+      });
+      const vid = document.getElementById("webcamVideoEl");
+      vid.srcObject = webcamStream;
+      await vid.play();
+      document.getElementById("webcamResLabel").textContent = `${vid.videoWidth}x${vid.videoHeight}`;
+      document.getElementById("startWebcamBtn").disabled = true;
+      document.getElementById("stopWebcamBtn").disabled = false;
+      resetWebcamSession();
+      webcamRunning = true;
+      requestAnimationFrame(webcamLoop);
+    } catch (err) {
+      setStatusBanner("danger", "CAMERA PERMISSION", "Camera Access Denied or Unavailable",
+        "Please allow camera permission in your browser's address bar and click Start Live Webcam again.");
+    }
+  }
+
+  function stopWebcam() {
+    webcamRunning = false;
+    if (webcamStream) {
+      webcamStream.getTracks().forEach(t => t.stop());
+      webcamStream = null;
+    }
+    document.getElementById("startWebcamBtn").disabled = false;
+    document.getElementById("stopWebcamBtn").disabled = true;
+  }
+
+  async function webcamLoop() {
+    if (!webcamRunning) return;
+    const vid = document.getElementById("webcamVideoEl");
+    if (vid.readyState >= 2) {
+      const w = vid.videoWidth || 640;
+      const h = vid.videoHeight || 480;
+      const conf = parseFloat(document.getElementById("confSlider").value);
+      const t0 = performance.now();
+
+      webcamState.frameIdx++;
+      const elapsedSec = (t0 - webcamState.sessionStartTs) / 1000.0;
+
+      const { helmets, noHelmets } = await detectAndVerifyFrame(vid, w, h, conf, true);
+      const dtMs = performance.now() - t0;
+      const instFps = 1000.0 / Math.max(1, dtMs);
+      webcamState.fpsEma = webcamState.frameIdx === 1 ? instFps : (0.85 * webcamState.fpsEma + 0.15 * instFps);
+
+      if (t0 - webcamState.lastScanTs >= 950) {
+        webcamState.scanCount++;
+        webcamState.lastScanTs = t0;
+        document.getElementById("webcamScanBadge").textContent = `1s Scan #${webcamState.scanCount}`;
+      }
+
+      let force1s = false;
+      if (noHelmets.length > 0) {
+        if (webcamState.firstViolTs === 0) webcamState.firstViolTs = t0;
+        if ((t0 - webcamState.firstViolTs) >= 900) {
+          force1s = true;
+          if ((t0 - webcamState.lastAlertTs) >= 1500) webcamState.engine.cooldownRemaining = 0;
+        }
+      } else {
+        webcamState.firstViolTs = 0;
+        if (helmets.length > 0) {
+          webcamState.engine.episodeActive = false;
+          webcamState.engine.consecutiveNoHelmet = 0;
+        }
+      }
+
+      const maxNhConf = noHelmets.length > 0 ? Math.max(...noHelmets.map(b => b.conf)) : 0.0;
+      const triggered = webcamState.engine.step(webcamState.frameIdx, elapsedSec, helmets.length, noHelmets.length, maxNhConf, force1s);
+
+      const outCanvas = document.getElementById("webcamOutputCanvas");
+      renderAnnotatedCanvas(outCanvas, vid, w, h, helmets, noHelmets, webcamState.fpsEma, webcamState.engine, webcamState.frameIdx, triggered);
+
+      if (triggered) {
+        webcamState.lastAlertTs = t0;
+        logViolationRecord(outCanvas, "live_webcam", webcamState.frameIdx, elapsedSec, helmets.length, noHelmets.length, maxNhConf, webcamState.engine.confirmFrames, webcamState.engine.cooldownFrames);
+      }
+
+      updateSidebarMetrics(
+        `${webcamState.fpsEma.toFixed(1)} FPS (${dtMs.toFixed(0)} ms)`,
+        `${webcamState.engine.sessionViolations} in session (${violationLog.length} total)`,
+        `${helmets.length} wearing helmet / ${noHelmets.length} no-helmet`
+      );
+    }
+    if (webcamRunning) setTimeout(() => requestAnimationFrame(webcamLoop), 20);
+  }
+
+  window.addEventListener("DOMContentLoaded", initModels);
+</script>
+</body>
+</html>
