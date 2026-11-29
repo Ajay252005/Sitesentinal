@@ -1,25 +1,10 @@
 #!/usr/bin/env python3
 """
-Checkpoint 5 — Complete 8-Point Benchmark & Visual Proof Generator:
-1. Builds TWO distinct test videos:
-   - Video 1 (assets/sample_construction_video.mp4, 640x640, 120 frames, 30 FPS): Multi-condition site reel
-   - Video 2 (assets/sample_field_inspection_video.mp4, 800x600 widescreen, 90 frames, 24 FPS): Field inspection walk-through
-2. Runs src/detect_realtime.py on BOTH videos from start to finish (verifying graceful stop at EOF),
-   saves both annotated MP4s, and exports an animated demo GIF (docs/realtime_demo.gif) for the README.
-3. Benchmarks honest End-to-End FPS vs. Model-Only Inference FPS across hardware configurations:
-   - Apple M4 MPS GPU (YOLOv8s final best.pt @ 640x640 and 800x600)
-   - Apple M4 MPS GPU (YOLOv8n baseline @ 640x640)
-   - Apple M4 CPU-only (YOLOv8s and YOLOv8n @ 640x640 — verifying single-digit to low-teens CPU FPS sanity check)
-4. Tests all 6 hard conditions required by Checkpoint 5 Point 4:
-   (1) Low light / dim room
-   (2) Far distance
-   (3) Side angle & back of the head
-   (4) Several people in frame at once
-   (5) Partly hidden / occluded heads
-   (6) Cap, hood or soft hat instead of a helmet
-   and saves docs/realtime_conditions_grid.jpg (3x2 grid).
-5. Tests confidence thresholds 0.3, 0.5, and 0.7 and compares with Checkpoint 4's F1-optimal threshold (0.296).
-6. Runs a 500-frame stability & memory leak test + BGR vs. RGB parity check.
+Real-time detection benchmark and test grid generator (`scripts/benchmark_realtime.py`).
+
+Benchmarks end-to-end and model-only inference FPS across sample videos, evaluates detection
+under six lighting and camera distance conditions, compares confidence thresholds (0.30, 0.50, 0.70),
+and checks memory stability over continuous frames.
 """
 
 import json

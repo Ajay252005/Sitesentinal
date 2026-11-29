@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 """
-Checkpoint 8 — Deploy SiteSentinel to a Hugging Face Space (Gradio SDK, free CPU hardware).
+Deploy SiteSentinel to a Hugging Face Space (Gradio SDK, CPU tier).
 
-Only the files the app needs are uploaded (no dataset, no training runs):
+Uploads only the runtime files needed by the web app:
   app.py, src/{__init__,app,violation_logic,violation_monitor}.py,
-  models/best.pt + models/best.onnx, assets/samples/*.jpg, assets/violation_test_set/*.mp4,
-  requirements.txt (headless OpenCV + CPU torch), packages.txt, and a Space README with the YAML config block.
+  models/best.pt, models/best.onnx, models/yolov8n-pose.pt, models/headgear_verifier.pt,
+  assets/samples/*.jpg, assets/violation_test_set/*.mp4,
+  requirements.txt, packages.txt, and a Space README.
 
 Prerequisites (once):
-  hf auth login                      # paste a token with "write" access from https://huggingface.co/settings/tokens
-  python3 scripts/export_onnx.py     # creates models/best.onnx
+  hf auth login
+  python3 scripts/export_onnx.py
 
 Usage:
-  python3 scripts/deploy_hf_space.py                         # -> https://huggingface.co/spaces/<your-username>/SiteSentinel
+  python3 scripts/deploy_hf_space.py
   python3 scripts/deploy_hf_space.py --repo-id user/MySpace
-  python3 scripts/deploy_hf_space.py --dry-run               # only build the staging folder
+  python3 scripts/deploy_hf_space.py --dry-run
 """
 
 import argparse
@@ -112,7 +113,7 @@ def main():
         folder_path=str(folder),
         repo_id=repo_id,
         repo_type="space",
-        commit_message="Deploy SiteSentinel (Checkpoint 8)",
+        commit_message="Deploy SiteSentinel web app",
         delete_patterns=["*.py", "src/*.py", "assets/**", "models/**"],
     )
     print(f"[deploy] https://huggingface.co/spaces/{repo_id}")

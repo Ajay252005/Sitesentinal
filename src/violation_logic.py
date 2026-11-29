@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-SiteSentinel — Checkpoint 6: Modular Violation Logic (`src/violation_logic.py`).
+Core violation state machine and headgear verification module (`src/violation_logic.py`).
 
-Centralizes all violation thresholds, cooldown parameters, same-person overlapping box
-deduplication, consecutive-frame confirmation, timestamped evidence photo saving, and
-append-only CSV logging in one standalone module called by detection scripts.
+Handles violation thresholds, cooldown state, overlapping bounding-box deduplication,
+pose-assisted head localization, MobileNetV3 headgear classification, consecutive-frame
+confirmation, snapshot capture, and append-only CSV logging.
 """
 
 import csv
@@ -182,7 +182,7 @@ def deduplicate_same_person_boxes(
     iou_thresh: float = DEFAULT_SAME_HEAD_IOU_THRESH,
 ) -> tuple[list[dict], list[dict], int]:
     """
-    Edge-Case Handler (Checkpoint 6 Point 8):
+    Overlapping Box Deduplication:
     If the model predicts both 'helmet' and 'no_helmet' overlapping on the same person's head
     (IoU >= iou_thresh), keep only the higher-confidence prediction so one person isn't
     counted as both compliant and non-compliant simultaneously.

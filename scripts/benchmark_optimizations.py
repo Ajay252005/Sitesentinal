@@ -1,28 +1,15 @@
 #!/usr/bin/env python3
 """
-Checkpoint 8 — Speed optimisation benchmark (before / after FPS for every change).
+End-to-end speed and accuracy optimization benchmark (`scripts/benchmark_optimizations.py`).
 
-Three optimisations are measured one at a time against the same baseline
-(PyTorch .pt, imgsz=640, detection on every frame), and then combined:
-
-  1. Smaller input size        imgsz 640 -> 480 -> 416 -> 320
-  2. Frame skipping            run YOLO on every 2nd / 3rd frame, reuse the last boxes in between
-  3. ONNX export               models/best.onnx through ONNX Runtime (CPUExecutionProvider)
-
-The FPS is END-TO-END for the real SiteSentinel pipeline:
-  read frame -> YOLO (or reuse) -> same-head dedup -> violation state machine -> HUD drawing -> MP4 write
-
-Hardware profiles (each run in its own subprocess so thread settings never leak between profiles):
-  cpu_2t   Apple M4 CPU limited to 2 threads  (closest local stand-in for the free 2-vCPU Hugging Face Space)
-  cpu_all  Apple M4 CPU, default thread pool
-  mps      Apple M4 GPU (PyTorch only; reference point for Checkpoint 5)
-
-Accuracy cost of each change is measured separately:
-  accuracy   held-out TEST split mAP for every imgsz / backend
-  violation  5-video labelled violation suite (Checkpoint 6) for every imgsz / skip combination
+Measures three inference optimizations individually and combined against the PyTorch baseline
+(`models/best.pt`, `imgsz=640`, every frame):
+  1. Input resolution scaling (`imgsz` 640 -> 480 -> 416 -> 320)
+  2. Frame skipping (detect every 2nd or 3rd frame, reuse last detections in between)
+  3. ONNX Runtime export (`models/best.onnx`)
 
 Usage:
-  python3 scripts/benchmark_optimizations.py all            # everything -> data/checkpoint8_optimization.json
+  python3 scripts/benchmark_optimizations.py all
   python3 scripts/benchmark_optimizations.py speed --profile cpu_2t
   python3 scripts/benchmark_optimizations.py accuracy
   python3 scripts/benchmark_optimizations.py violation
@@ -241,7 +228,7 @@ def accuracy() -> list[dict]:
 
 
 # ------------------------------------------------------------------------------------------------
-# 3. VIOLATION SUITE (does skipping / smaller input break the Checkpoint 6 alert logic?)
+# 3. VIOLATION SUITE (does skipping / smaller input preserve violation alert accuracy?)
 # ------------------------------------------------------------------------------------------------
 def violation() -> list[dict]:
     import torch

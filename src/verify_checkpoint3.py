@@ -1,14 +1,8 @@
 #!/usr/bin/env python3
 """
-Checkpoint 3 — 8-Point Audit & Real Image Inference Verification:
-1. Audits runs/detect/{run1_scratch_yolov8n,run2_baseline_yolov8n,run3_final_yolov8s}
-   for weights/best.pt, weights/last.pt, results.png, results.csv, args.yaml,
-   confusion_matrix.png, and BoxPR_curve.png / PR_curve.png.
-2. Verifies models/best.pt exists on Mac and its class names match data/data.yaml.
-3. Runs models/best.pt on 16 unseen validation images and saves a 4x4 annotated grid
-   (assets/checkpoint3_val_predictions_16.jpg).
-4. Runs models/best.pt on 2 external out-of-dataset construction site photos
-   and saves assets/checkpoint3_external_predictions.jpg.
+Training run artifact and sample inference verifier (`src/verify_checkpoint3.py`).
+Checks `runs/detect/` outputs, verifies `models/best.pt` class mapping against `data/data.yaml`,
+and generates validation and out-of-dataset prediction grids in `assets/`.
 """
 
 import json

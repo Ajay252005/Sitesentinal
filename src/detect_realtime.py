@@ -1,16 +1,10 @@
 #!/usr/bin/env python3
 """
-SiteSentinel — Checkpoint 5: Real-Time Webcam & Video Detection Script.
+Real-time webcam and video helmet detection script (`src/detect_realtime.py`).
 
-Features:
-- Accepts live webcam (--source 0) or video file (--source path/to/video.mp4)
-- Requests & verifies webcam capture resolution (--cam-width, --cam-height)
-- Guarantees camera & window release via try...finally (camera light always turns off)
-- Uses O(1) constant-memory rolling deques (collections.deque(maxlen=300)) + running sums
-  so long-running 24/7 sessions never leak memory
-- Displays honest End-to-End FPS (frame read + inference + drawing) alongside inference ms
-- Interactive hotkeys in live window mode:
-    '1' -> conf=0.30 | '2' -> conf=0.50 | '3' -> conf=0.70 | 'q' / ESC -> quit
+Supports live webcam capture (`--source 0`) or video files (`--source path/to/video.mp4`),
+configurable input resolution and frame stride, rolling end-to-end FPS measurement,
+and interactive confidence threshold hotkeys (`1` = 0.30, `2` = 0.50, `3` = 0.70, `q` = quit).
 """
 
 import argparse

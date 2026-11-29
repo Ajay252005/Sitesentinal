@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-SiteSentinel — YOLOv8 Training CLI (Checkpoint 3).
-Supports all three Checkpoint 3 experiment modes:
+YOLOv8 training CLI for SiteSentinel (`src/train.py`).
+Supports three training modes:
   1. scratch   : yolov8n.yaml from scratch (pretrained=False, 10 epochs)
   2. baseline  : yolov8n.pt COCO pretrained baseline (pretrained=True, 10 epochs)
   3. final     : yolov8s.pt final model (pretrained=True, 60 epochs, cosine LR + tuned augmentation)

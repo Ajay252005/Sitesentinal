@@ -1,17 +1,10 @@
 #!/usr/bin/env python3
 """
-Checkpoint 4: Test Set Evaluation & Failure Analysis.
-1. Evaluates Run 1 (Scratch yolov8n), Run 2 (Baseline yolov8n), and Run 3 (Final yolov8s / models/best.pt)
-   on the held-out 500-image TEST split (data/test, 2,555 ground-truth boxes).
-2. Saves confusion_matrix.png, confusion_matrix_normalized.png, PR_curve.png, F1_curve.png,
-   and training_curves.png into docs/.
-3. Performs a systematic failure analysis on 50 test images (and full test split), grouping errors into:
-   - Group A: Distant / small or crowded/occluded workers missed (False Negatives)
-   - Group B: Helmet confused with cap / hood / hard-hat color or background false positives
-   - Group C: Dark, backlit, low-contrast, or motion-blurred images
-   - Group D: Extreme viewing angles or partial head/helmet cutoffs at frame boundaries
-4. Saves 8 detailed side-by-side (Ground Truth vs. Prediction) failure example screenshots in
-   docs/failure_examples/failure_01.jpg..failure_08.jpg and a 4x2 summary grid docs/failure_analysis_grid_8.jpg.
+Held-out test set evaluation and failure analysis script (`src/evaluate_test.py`).
+
+Evaluates the scratch, baseline, and final YOLOv8 models on the 500-image test split (`data/test`),
+exports evaluation curves and confusion matrices to `docs/`, and generates side-by-side
+ground-truth vs. prediction failure examples.
 """
 
 import json

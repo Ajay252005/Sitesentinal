@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Builds and audits the clean 2-class ('helmet', 'no_helmet') YOLOv8 dataset
-against all 10 Checkpoint 1 verification criteria.
+Builds and audits the 2-class ('helmet', 'no_helmet') YOLOv8 dataset splits
+(`data/train`, `data/valid`, `data/test`) and checks for duplicate images across splits.
 """
 
 import hashlib

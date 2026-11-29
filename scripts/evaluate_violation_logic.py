@@ -1,29 +1,9 @@
 #!/usr/bin/env python3
 """
-Checkpoint 6 — Complete 9-Point Verification & Evaluation Suite.
+Evaluation script for the multi-frame violation confirmation logic (`scripts/evaluate_violation_logic.py`).
 
-1. Builds a 5-video labelled test suite (assets/violation_test_set/video1..video5.mp4, 20s each = 100s total)
-   covering every scenario required by Checkpoint 6 Point 1:
-     - Video 1 (20s): Everyone wearing a helmet -> Ground truth: 0 violations
-     - Video 2 (20s): One person without a helmet for a long stretch -> Ground truth: 1 violation (at ~0:03)
-     - Video 3 (20s): Worker takes helmet off (~0:03), puts it back on (~0:09), takes it off again (~0:14) -> Ground truth: 2 violations
-     - Video 4 (20s): Multi-person mixed crew (compliant + non-compliant groups) -> Ground truth: 2 violations
-     - Video 5 (20s): Person without helmet walking past very quickly (4-frame brief appearance ~0:10) -> Ground truth: 0 sustained violations
-2. Evaluates the violation system across all 5 videos at three consecutive-frame thresholds:
-     - confirm_frames = 5  (0.33s at 15 FPS / 0.17s at 30 FPS)
-     - confirm_frames = 8  (0.53s at 15 FPS / 0.27s at 30 FPS)  <-- Selected Default
-     - confirm_frames = 15 (1.00s at 15 FPS / 0.50s at 30 FPS)
-   Computing True Alerts, Missed Violations, False Alarms, Violation Recall, Violation Precision,
-   and False Alarms per Minute of Video.
-3. Verifies Point 5 (Evidence & CSV integrity):
-   - Confirms number of saved evidence photos == number of alerts == number of CSV rows.
-   - Confirms running across multiple videos appends to logs/violations.csv without overwriting.
-4. Verifies Point 8 (5 Edge Cases):
-   - Cap/hood/hat (counted as violation)
-   - Hand/object covering part of head
-   - Person leaving frame and re-entering
-   - Very low light
-   - Same person having overlapping helmet + no_helmet boxes (deduplicated via IoU check in src/violation_logic.py).
+Evaluates the violation state machine across the 5-video test suite (`assets/violation_test_set/video1..video5.mp4`)
+at consecutive-frame thresholds of 1, 5, 8, and 15 frames, and verifies snapshot and CSV logging consistency.
 """
 
 import csv
@@ -310,7 +290,7 @@ def evaluate_edge_cases() -> dict:
 
     return {
         "1_cap_hood_or_soft_hat": {
-            "behaviour": "Counted as a 'no_helmet' safety violation (tested in Checkpoint 5 Panel 6 & Video 4).",
+            "behaviour": "Counted as a 'no_helmet' safety violation (tested in Video 4).",
             "handled": True,
         },
         "2_hand_covering_part_of_head": {

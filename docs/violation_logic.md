@@ -1,52 +1,48 @@
-# Checkpoint 6: Multi-Frame Violation Logic, Logging & 9-Point Evaluation Report
+# Multi-Frame Violation Logic & Evaluation
 
-This document covers the complete **9-point verification audit** of SiteSentinel's violation confirmation, alerting, evidence photo capture, and CSV logging system:
-- **Modular Core Logic**: [`src/violation_logic.py`](../src/violation_logic.py) (standalone state machine, centralized `ViolationConfig`, same-person overlapping box deduplication, timestamped photo saving, and append-only CSV writer).
-- **Detection & Monitoring Script**: [`src/violation_monitor.py`](../src/violation_monitor.py) (calls `src/violation_logic.py` cleanly without tangling logic into the video capture loop).
-- **5-Video Labelled Evaluation Suite**: [`scripts/evaluate_violation_logic.py`](../scripts/evaluate_violation_logic.py) (raw report in [`data/checkpoint6_violation_report.json`](../data/checkpoint6_violation_report.json)).
-
----
-
-## 1. Labelled 5-Video Ground-Truth Test Set (`100.0s` / `1.67 Minutes` Total)
-
-Before evaluating the violation system, we created **5 labelled 20-second test videos** (`assets/violation_test_set/video1..video5.mp4`, `200` frames each at `10.0 FPS` = `20.0s` per video, `100.0s` total) covering all five required scenarios:
-
-| Video ID | File (`assets/violation_test_set/`) | Duration | Scenario Description | Ground-Truth Expected Answer |Actual System Output (`confirm=8, cooldown=45, conf=0.35`) | Status |
-| :---: | :--- | :---: | :--- | :--- | :--- | :---: |
-| **Video 1** | `video1_all_helmets.mp4` | `20.0s` | Everyone wearing a helmet (plus a 1-frame glare flicker at `0:09.0`). | **`0` violations** | **`0` alerts raised** (1-frame flicker reached `1/8f` and reset to `0`) | `PASS` |
-| **Video 2** | `video2_single_long_violation.mp4` | `20.0s` | Workers without helmets for a continuous 15-second stretch (`0:03.0–0:18.0`). | **`1` violation at `~0:03.8`** (no repeated alerts during the stretch) | **`1` alert raised at `0:03.8` (`Frame 38`)**; episode latching + cooldown suppressed repeated alerts for the rest of the stretch | `PASS` |
-| **Video 3** | `video3_takeoff_and_puton.mp4` | `20.0s` | Helmet comes off (`0:02.0–0:08.0`), goes back on (`0:08.0–0:13.0`), and comes off again (`0:13.0–0:19.0`). | **`2` violations at `~0:02.8` and `~0:13.8`** (quiet while helmet is back on) | **`2` alerts raised at `0:02.8` (`Frame 28`) and `0:13.8` (`Frame 138`)**; `Wearing Helmet` counter rose and system stayed quiet during `0:08–0:13` | `PASS` |
-| **Video 4** | `video4_multi_person_mixed.mp4` | `20.0s` | Several people in frame, some wearing helmets and some bare-headed across two work intervals (`0:02–0:08` & `0:13–0:19`). | **`2` violations at `~0:02.8` and `~0:13.8`** | **`2` alerts raised at `0:02.8` (`Frame 28`) and `0:13.8` (`Frame 138`)**; compliant workers never triggered false alerts | `PASS` |
-| **Video 5** | `video5_quick_walkpast.mp4` | `20.0s` | Compliant crew with a bare-headed person walking past quickly (`6` frames = `0.6s` brief appearance at `0:09.0`). | **`0` sustained violations** (`6f < 8f` confirmation threshold) | **`0` alerts raised** (streak reached `6/8f` and reset when the person exited the frame) | `PASS` |
-| **Total** | **5 Videos (`1,000` frames)** | **`100.0s` (`1.67 min`)** | **All 5 required scenarios** | **`5` real sustained violations** | **`5` true alerts caught, `0` missed, `0` false alarms** | **`PASS`** |
+This document describes the design and evaluation of SiteSentinel's temporal violation confirmation, cooldown latching, evidence snapshot capture, and CSV logging system:
+- **Core State Machine:** [`src/violation_logic.py`](../src/violation_logic.py) (thresholds, same-head IoU deduplication, headgear verification, consecutive-frame counter, photo capture, and CSV logging).
+- **CLI Runner:** [`src/violation_monitor.py`](../src/violation_monitor.py).
+- **Evaluation Script:** [`scripts/evaluate_violation_logic.py`](../scripts/evaluate_violation_logic.py).
 
 ---
 
-## 2. Consecutive-Frames Threshold Trade-Off (`1` vs. `5` vs. `8` vs. `15` Frames)
+## 1. 5-Video Test Suite (100 Seconds Total)
 
-Because the confirmation threshold is measured in **frames**, its duration in **seconds** depends on the video/stream frame rate (`Duration (s) = confirm_frames / FPS`):
+We tested the violation state machine on five 20-second videos (`assets/violation_test_set/video1..video5.mp4`, 200 frames each at 10 FPS) covering typical site scenarios:
 
-| Threshold (`confirm_frames`) | Window Duration @ `30 FPS` (Live Stream) | Window Duration @ `10 FPS` (Test Suite) | Confidence (`--conf`) | True Alerts Caught (`/ 5`) | Missed Violations | False Alarms | **Violation Recall** | **Violation Precision** | **False Alarms / Minute** | Trade-Off Analysis |
+| Video | File (`assets/violation_test_set/`) | Duration | Scenario | Ground Truth | System Output (`confirm=8, cooldown=45, conf=0.35`) |
+| :---: | :--- | :---: | :--- | :--- | :--- |
+| **1** | `video1_all_helmets.mp4` | 20.0s | All workers wearing helmets (includes a 1-frame glare flicker at 0:09.0). | 0 violations | **0 alerts** (flicker reached 1/8 frames and reset) |
+| **2** | `video2_single_long_violation.mp4` | 20.0s | Workers without helmets continuously from 0:03.0 to 0:18.0. | 1 violation (~0:03.8) | **1 alert at 0:03.8 (Frame 38)**; episode latch suppressed duplicate alerts |
+| **3** | `video3_takeoff_and_puton.mp4` | 20.0s | Helmet off (0:02-0:08), back on (0:08-0:13), and off again (0:13-0:19). | 2 violations (~0:02.8, ~0:13.8) | **2 alerts at 0:02.8 (Frame 28) and 0:13.8 (Frame 138)** |
+| **4** | `video4_multi_person_mixed.mp4` | 20.0s | Mixed group (some with helmets, some bare-headed across two intervals). | 2 violations (~0:02.8, ~0:13.8) | **2 alerts at 0:02.8 (Frame 28) and 0:13.8 (Frame 138)** |
+| **5** | `video5_quick_walkpast.mp4` | 20.0s | Compliant crew with a bare-headed person walking past briefly (6 frames = 0.6s). | 0 sustained violations | **0 alerts** (streak reached 6/8 frames and reset on exit) |
+| **Total** | **5 Videos (1,000 frames)** | **100.0s** | **5 test scenarios** | **5 violations** | **5 true alerts, 0 missed, 0 false alarms** |
+
+---
+
+## 2. Confirmation Threshold Ablation (1 vs. 5 vs. 8 vs. 15 Frames)
+
+Since confirmation is counted in frames, the time window scales with frame rate (`Duration = confirm_frames / FPS`):
+
+| Threshold (`confirm_frames`) | Window @ 30 FPS | Window @ 10 FPS | `--conf` | True Alerts (/ 5) | Missed | False Alarms | Recall | Precision | False Alarms / Min | Notes |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`1` frame** *(Naive)* | `0.03s` | `0.10s` | `0.35` | `5` | `0` | **`2`** | `100.0%` | `71.43%` | **`1.20 / min`** | Fires immediately on any single-frame flicker (Video 1) or brief walk-past (Video 5). |
-| **`5` frames** | `0.17s` | `0.50s` | `0.35` | `5` | `0` | **`1`** | `100.0%` | `83.33%` | **`0.60 / min`** | Filters out 1–2 frame glare flickers (Video 1), but still triggers a false alarm on the 6-frame quick walk-past (Video 5). |
-| **`8` frames (Selected)** | **`0.27s`** | **`0.80s`** | **`0.35`** | **`5`** | **`0`** | **`0`** | **`100.0%`** | **`100.0%`** | **`0.00 / min`** | **Optimal balance**: fast sub-second reaction (`0.27s` at `30 FPS`), catches `100%` of real violations (`5/5`), and achieves `0` false alarms. |
-| **`15` frames** | `0.50s` | `1.50s` | `0.35` | `5` | `0` | `0` | `100.0%` | `100.0%` | `0.00 / min` | Zero false alarms, but nearly doubles reaction latency (`1.50s` at `10 FPS`) and risks missing violations if a moving head is briefly occluded. |
+| **1 frame** | 0.03s | 0.10s | 0.35 | 5 | 0 | 2 | 100.0% | 71.43% | 1.20 / min | Triggers on 1-frame flicker (Video 1) and brief walk-past (Video 5). |
+| **5 frames** | 0.17s | 0.50s | 0.35 | 5 | 0 | 1 | 100.0% | 83.33% | 0.60 / min | Filters 1-frame flicker, but triggers on the 6-frame walk-past (Video 5). |
+| **8 frames (Default)** | **0.27s** | **0.80s** | **0.35** | **5** | **0** | **0** | **100.0%** | **100.0%** | **0.00 / min** | **Catches all 5 sustained violations with 0 false alarms.** |
+| **15 frames** | 0.50s | 1.50s | 0.35 | 5 | 0 | 0 | 100.0% | 100.0% | 0.00 / min | Zero false alarms, but doubles latency (1.5s at 10 FPS). |
 
 ---
 
-## 3. Evidence Photos & Append-Only CSV Log Verification
+## 3. Evidence Snapshots & CSV Logging
 
-1. **1-to-1 Match Between Alerts, Photos, and CSV Rows (`PASS`)**:
-   - Across all 5 test video runs, **5 alerts** were raised, **5 timestamped evidence photos** were saved (`evidence_photos_saved_count: 5`), and **5 CSV rows** were written (`csv_log_rows_count: 5`).
-2. **Append-Only Across Separate Runs (`PASS`)**:
-   - `ViolationEngine` in [`src/violation_logic.py`](../src/violation_logic.py) checks if `logs/violations.csv` already exists, reads the highest existing `violation_id`, and opens the CSV in append mode (`"a"`). Running Videos 1 through 5 as 5 separate invocations appended rows `1` through `5` sequentially without overwriting prior runs (`append_across_multiple_runs_verified: true`).
-3. **Visual Inspection of All 5 Saved Evidence Photos ([`docs/violation_evidence_showcase.jpg`](violation_evidence_showcase.jpg))**:
-   - Every photo clearly shows the bare-headed worker(s) outlined in red (`no_helmet`), compliant workers outlined in green (`helmet`), the red alert border and bottom warning banner, live counters (`Wearing Helmet`, `No Helmet`, `Total Violations`), and an exact filename/timestamp matching `logs/violations.csv`.
+- **1-to-1 Consistency:** Each confirmed violation saves an annotated JPEG in `violations/` and appends one row to `logs/violations.csv`.
+- **Append-Only Persistence:** `ViolationEngine` reads the highest existing `violation_id` from `logs/violations.csv` on startup and appends new rows without overwriting previous sessions.
 
-![5 Confirmed Violation Evidence Photos Across the Test Suite](violation_evidence_showcase.jpg)
+![Confirmed Violation Evidence Photos](violation_evidence_showcase.jpg)
 
-### CSV Log Output ([`docs/violations_sample.csv`](violations_sample.csv))
+### Sample CSV Output ([`docs/violations_sample.csv`](violations_sample.csv))
 
 ```csv
 violation_id,timestamp_iso,violation_type,source,frame_number,video_time_sec,no_helmet_count,helmet_count,max_no_helmet_conf,consecutive_frames,cooldown_frames,evidence_photo_path
@@ -59,12 +55,11 @@ violation_id,timestamp_iso,violation_type,source,frame_number,video_time_sec,no_
 
 ---
 
-## 4. Edge-Case Verification & Known System Limitations
+## 4. Edge Cases & Limitations
 
-| # | Edge Case Tested | What Happens | Handled / Limitation Notes |
-| :---: | :--- | :--- | :--- |
-| **1** | **Cap, hood, or soft hat worn instead of a helmet** | Detected as `no_helmet` (`red`) and triggers a confirmed safety violation after 8 consecutive frames. | **Handled (`PASS`)**: Soft headgear is treated as non-compliant (`NO_HELMET`). |
-| **2** | **Hand or object covering part of the head** | When `>= 40%` of the head remains visible, `no_helmet` is still detected; if `> 60%` of the head is occluded, single-frame confidence can dip below `0.35` and pause/reset the streak. | **Partially Handled**: Documented in README limitations. |
-| **3** | **Person leaves the frame and re-enters later** | Once the scene has `0` `no_helmet` detections for `reset_clear_frames = 4` frames and the cooldown window (`45` frames) expires, a person re-entering without a helmet is counted as a **new violation episode**. | **Known Limitation (No Re-ID Tracking)**: Because SiteSentinel tracks frame-level violation episodes rather than persistent multi-object person IDs (e.g., ByteTrack/BoT-SORT), it cannot tell whether a person re-entering after cooldown is the same worker or a different worker. |
-| **4** | **Very low light / night shift** | Works reliably in dim indoor settings (`luma 65–95`); in extreme darkness (`luma < 45`), confidence can flicker around `0.35`, requiring slightly longer to reach 8 consecutive frames. | **Partially Handled**: Lowering `--conf 0.30` or applying CLAHE helps on night shifts. |
-| **5** | **Model detects both `helmet` and `no_helmet` on the same person** | Automatically resolved by `deduplicate_same_person_boxes()` in [`src/violation_logic.py`](../src/violation_logic.py): when a `helmet` box and a `no_helmet` box overlap on the same head (`IoU >= 0.45`), only the higher-confidence box is kept. | **Handled Programmatically (`PASS`)**: Verified by unit test (`unit_test_passed: true`). |
+| Edge Case | System Behavior | Notes |
+| :--- | :--- | :--- |
+| **Soft cap, hood, turban, or scarf instead of a hard hat** | Flagged as `no_helmet` (red) by YOLOv8s + the 3-class MobileNetV3 headgear verifier. | Soft head coverings are treated as non-compliant. |
+| **Partial head occlusion (hand or pipe)** | Detected when >= 40% of the head is visible; heavy occlusion (> 60%) can pause the consecutive-frame streak. | Documented in limitations. |
+| **Person leaves frame and re-enters later** | Once the scene has 0 `no_helmet` boxes for 4 clear frames and the 45-frame cooldown expires, a subsequent appearance is logged as a new episode. | Frame-level episode tracking does not perform cross-camera person re-ID. |
+| **Overlapping `helmet` and `no_helmet` boxes on the same head** | `deduplicate_same_person_boxes()` resolves overlaps with IoU >= 0.45 by keeping only the higher-confidence prediction. | Prevents conflicting labels on a single head. |

@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
 """
-Checkpoint 2 — Point 5: End-to-End YOLOv8n Smoke Test.
-1. Verifies hardware accelerator (CUDA T4 on Colab / Apple MPS locally), Ultralytics, and dataset splits.
-2. Verifies 3 sample images open cleanly without corruption.
-3. Runs a real 1-epoch YOLOv8n smoke test (on fraction=0.10 of train/val for fast end-to-end verification).
-4. Confirms runs/.../weights/best.pt and results metrics (mAP50, mAP50-95) are produced.
-5. Verifies copying best.pt to persistent storage and cleans up the temporary smoke test run folder
-   so it never gets mixed up with the real Checkpoint 3 baseline.
+End-to-end 1-epoch YOLOv8n training pipeline smoke test (`src/smoke_test.py`).
+Verifies hardware acceleration, dataset split loading, image integrity, weight saving,
+and validation metric generation before running full training jobs.
 """
 
 import json
@@ -139,7 +135,7 @@ def run_smoke_test():
         "cleaned_up_after_test": True,
     }
 
-    # Clean up smoke test runs and temporary model weights so Checkpoint 3 starts clean
+    # Clean up smoke test runs and temporary model weights so full training runs start clean
     shutil.rmtree(RUNS_DIR, ignore_errors=True)
     shutil.rmtree(persistent_test_dir, ignore_errors=True)
     (ROOT / "yolov8n.pt").unlink(missing_ok=True)

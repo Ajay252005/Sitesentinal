@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Checkpoint 1: Dataset Verification, Class Distribution Analysis & 10-Sample Visual Inspection.
+Dataset verification, class distribution summary, and 10-sample visual inspection.
 - Verifies train/val/test paths in dataset/data.yaml
-- Computes split counts & class-wise bounding box counts (checking for class imbalance)
+- Computes split counts & class-wise bounding box counts
 - Renders 10 random images with ground-truth bounding boxes to verify annotation quality
 """
 

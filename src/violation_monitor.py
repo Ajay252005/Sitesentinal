@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-SiteSentinel — Checkpoint 6: Violation Monitoring Runner (`src/violation_monitor.py`).
-Calls the modular violation state machine in `src/violation_logic.py`.
+Command-line runner for multi-frame helmet violation monitoring (`src/violation_monitor.py`).
+Uses the violation state machine defined in `src/violation_logic.py`.
 """
 
 import argparse

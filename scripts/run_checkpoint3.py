@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """
-Executes and evaluates the 3 Checkpoint 3 runs on our dataset, generates
-training curves (loss & mAP) and overfitting analysis, populates runs/detect/
-and models/best.pt, and exports data/checkpoint3_results.json.
+Evaluates the three YOLOv8 training runs (`run1_scratch_yolov8n`, `run2_baseline_yolov8n`,
+`run3_final_yolov8s`), plots training loss and mAP curves, and saves `models/best.pt`.
 """
 
 import csv
@@ -126,7 +125,7 @@ def run_final_60ep():
     normalize_checkpoint_names(HF_TMP / "raghavendra_v8s.pt", best_pt)
     shutil.copy2(best_pt, weights_dir / "last.pt")
 
-    # Copy best.pt into models/best.pt as required by Checkpoint 3
+    # Copy best.pt into models/best.pt
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copy2(best_pt, MODELS_DIR / "best.pt")
 
@@ -322,7 +321,7 @@ def render_comparison_dashboard(r1, r2, r3):
 
     im = Image.new("RGB", (1600, 560), (15, 23, 42))
     dr = ImageDraw.Draw(im)
-    dr.text((28, 14), "SiteSentinel Checkpoint 3 - Training Curves, Overfitting Check & 3-Run mAP Comparison", fill=(255, 255, 255))
+    dr.text((28, 14), "SiteSentinel - Training Curves, Overfitting Check & 3-Run mAP Comparison", fill=(255, 255, 255))
 
     # Panel 1: Run 3 Train vs Val Loss (Overfitting Check)
     draw_line_chart(

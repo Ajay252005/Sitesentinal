@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Checkpoint 8 — Export the final YOLOv8s weights (models/best.pt) to ONNX.
+Export the fine-tuned YOLOv8s weights (`models/best.pt`) to ONNX format.
 
 Produces:
-  models/best.onnx            dynamic input shape (works with any --imgsz: 640 / 480 / 416 / 320)
-  models/best_640_static.onnx fixed 640x640 input (used only to compare static vs dynamic speed)
+  models/best.onnx            dynamic input shape (works with --imgsz 640 / 480 / 416 / 320)
+  models/best_640_static.onnx fixed 640x640 input
 
 Usage:
-  python3 scripts/export_onnx.py            # export both
+  python3 scripts/export_onnx.py
   python3 scripts/export_onnx.py --dynamic-only
 """
 

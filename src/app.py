@@ -1,28 +1,14 @@
 #!/usr/bin/env python3
 """
-SiteSentinel — Checkpoint 7: Production-Ready Gradio Web Application (`src/app.py`).
+Gradio web interface for SiteSentinel (`src/app.py`).
 
-All 9 Checkpoint 7 Verification Requirements Built In:
-1. Clean Launch & Relative Paths: Uses `ROOT = Path(__file__).resolve().parent.parent` (zero hardcoded Mac paths)
-   and loads `models/best.pt` once via singleton `get_model()`.
-2. Image Upload Mode: Handles normal, tiny, dark, multi-person, and high-res images keeping exact aspect ratio
-   and RGB colors, plus graceful friendly messages on None/corrupted/non-image inputs.
-3. Video Upload Mode: Processes short (10-30s) and long (1-2 min) videos with `gr.Progress()`, enforces a clear
-   file-size/frame guard (max 200 MB / 3,600 frames), starts each video with fresh per-run counters, and matches
-   Checkpoint 6 violation counts.
-4. Live Webcam Mode: Browser webcam streaming (`streaming=True`) with permission instructions & session reset.
-5. Side Panel Controls & Downloads: Live FPS, Run Violations, Total Logged Violations, Compliant Workers count,
-   Confidence Slider, Consecutive Frames & Cooldown Sliders, Evidence Gallery, CSV Log Table, and CSV Download file.
-6. State & Robustness: Bounded temporary directory ring buffer (`deque(maxlen=5)`) so temp video files never pile up,
-   and clean state reset when switching tabs.
-7. Usability & Plain-Language Guidance: Clear title, one-liner, per-tab instructions, and visible Limitations note.
+Supports three inspection modes:
+1. Photo Inspection: Single-image helmet compliance check with adjustable confidence threshold.
+2. Video Stream Monitor: Multi-frame violation tracking (8-frame confirmation, 45-frame cooldown) with MP4 export.
+3. Live Webcam Stream: Real-time browser camera stream with 1-second violation confirmation.
 
-Checkpoint 8 additions (speed + deployment):
-- Inference backend: ONNX Runtime (`models/best.onnx`) is used automatically on CPU-only machines such as the
-  free Hugging Face Space; PyTorch (`models/best.pt`) is used on Apple MPS / CUDA. Override with
-  SITE_SENTINEL_BACKEND=onnx|pt and SITE_SENTINEL_DEVICE=cpu|mps|0.
-- Speed controls in the sidebar: inference image size (640/480/416/320) and "run detection every Nth frame".
-- Binds to 0.0.0.0:7860 automatically when GRADIO_SERVER_NAME / GRADIO_SERVER_PORT are set (Spaces sets them).
+Automatically selects ONNX Runtime (`models/best.onnx`) on CPU-only machines and PyTorch (`models/best.pt`)
+when CUDA or Apple MPS hardware acceleration is available.
 """
 
 import argparse
@@ -68,7 +54,7 @@ MAX_VIDEO_SIZE_MB = 200.0
 MAX_VIDEO_FRAMES = int(os.getenv("SITE_SENTINEL_MAX_FRAMES", "1800" if IS_HF_SPACE else "3600"))
 IMGSZ_CHOICES = [640, 480, 416, 320]
 
-# Speed defaults chosen from the Checkpoint 8 benchmark (scripts/benchmark_optimizations.py):
+# Speed defaults chosen from the optimization benchmark (scripts/benchmark_optimizations.py):
 #   GPU (MPS / CUDA): already real-time, so keep full accuracy -> PyTorch, 640, every frame
 #   CPU only (Hugging Face free tier): ONNX Runtime, 480, detection on every 2nd frame
 GPU_DEFAULTS = {"imgsz": 640, "skip": 1}
@@ -1334,28 +1320,28 @@ def build_app() -> gr.Blocks:
         else ""
     )
 
-    with gr.Blocks(title="SiteSentinel Enterprise — AI Construction Safety & PPE Compliance Platform") as app:
-        # 1. ENTERPRISE HERO SHELL & 3-CARD COMPLIANCE POLICY MATRIX
+    with gr.Blocks(title="SiteSentinel - Construction Helmet & PPE Violation Monitor") as app:
+        # Top Navigation Header & Detection Rules Summary
         gr.HTML(
             f"""
             <div class="ss-shell">
                 <div class="ss-navbar">
                     <div class="ss-brand">
-                        <div class="ss-logo-badge">🦺</div>
+                        <div class="ss-logo-badge">SS</div>
                         <div>
                             <div class="ss-brand-title">
                                 SiteSentinel
-                                <span class="ss-version-tag">Enterprise Vision v2.4</span>
+                                <span class="ss-version-tag">YOLOv8s + Verifier</span>
                             </div>
                             <div class="ss-brand-sub">
-                                Real-Time Construction PPE Compliance, Strict Headgear Verification &amp; Automated Evidence Vault
+                                Construction Hard-Hat Detection, Headgear Verification &amp; Multi-Frame Violation Logging
                             </div>
                         </div>
                     </div>
                     <div class="ss-nav-meta">
-                        <span class="ss-meta-pill"><span class="ss-pulse-dot"></span> ENGINE: {runtime_label}</span>
-                        <span class="ss-meta-pill">🎯 Test mAP@0.5: 84.03%</span>
-                        <span class="ss-meta-pill">🛡️ Verifier Val Acc: 98.98%</span>
+                        <span class="ss-meta-pill"><span class="ss-pulse-dot"></span> Runtime: {runtime_label}</span>
+                        <span class="ss-meta-pill">Test mAP@0.5: 84.03%</span>
+                        <span class="ss-meta-pill">Verifier Acc: 98.98%</span>
                         {space_pill}
                     </div>
                 </div>
@@ -1363,31 +1349,31 @@ def build_app() -> gr.Blocks:
                 <div class="ss-policy-grid">
                     <div class="ss-policy-card ss-card-green">
                         <div class="ss-policy-head">
-                            <span class="ss-policy-title">🟢 Compliant Headgear</span>
+                            <span class="ss-policy-title">Compliant Headgear</span>
                             <span class="ss-policy-tag">Class 0 · helmet</span>
                         </div>
                         <div class="ss-policy-desc">
-                            Only <b>rigid industrial safety hard hats</b> are marked compliant. Every candidate box is double-checked by YOLOv8s and our 3-class MobileNetV3 Headgear Verifier.
+                            Only <b>rigid safety hard hats</b> are marked compliant. Candidate boxes are checked by YOLOv8s and our 3-class MobileNetV3 headgear classifier.
                         </div>
                     </div>
 
                     <div class="ss-policy-card ss-card-red">
                         <div class="ss-policy-head">
-                            <span class="ss-policy-title">🔴 Safety Violation</span>
+                            <span class="ss-policy-title">Safety Violation</span>
                             <span class="ss-policy-tag">Class 1 · no_helmet</span>
                         </div>
                         <div class="ss-policy-desc">
-                            <b>Bare heads, baseball caps, turbans (dastar/pagri), mufflers/scarves, hoodies, and beanies</b> offer zero impact protection and are strictly flagged as violations.
+                            <b>Bare heads, baseball caps, turbans, scarves, hoodies, and beanies</b> do not provide impact protection and are flagged as violations.
                         </div>
                     </div>
 
                     <div class="ss-policy-card ss-card-blue">
                         <div class="ss-policy-head">
-                            <span class="ss-policy-title">⚡ Multi-Frame Confirmation</span>
+                            <span class="ss-policy-title">Multi-Frame Confirmation</span>
                             <span class="ss-policy-tag">8 Frames · 45f Cooldown</span>
                         </div>
                         <div class="ss-policy-desc">
-                            Eliminates false alarms by confirming an alert only after <b>8 consecutive violation frames</b> (~0.27s), capturing a timestamped photo + CSV audit row.
+                            Filters single-frame false alarms by confirming an alert after <b>8 consecutive violation frames</b> (~0.27s), saving a photo snapshot and CSV row.
                         </div>
                     </div>
                 </div>
@@ -1396,110 +1382,110 @@ def build_app() -> gr.Blocks:
         )
 
         with gr.Row():
-            # LEFT COLUMN: 3 Detection Modes (Photo Audit, Video Stream Monitor, Live Camera Feed)
+            # Left Column: 3 Detection Modes
             with gr.Column(scale=7):
                 status_banner = gr.Markdown(
                     render_status_card(
                         "info",
-                        "SYSTEM STANDBY",
-                        "Select an Inspection Mode Below to Begin",
-                        "Choose <b>1. Photo Compliance Audit</b>, <b>2. Video Stream Monitor</b>, or <b>3. Live Camera Telemetry</b>. "
-                        "One-click sample photos and ground-truth video clips are preloaded inside each tab.",
+                        "READY",
+                        "Select an Inspection Mode Below",
+                        "Choose <b>1. Photo Inspection</b>, <b>2. Video Stream Monitor</b>, or <b>3. Live Webcam Feed</b>. "
+                        "Sample photos and test videos are included in each tab.",
                     ),
                 )
 
                 with gr.Tabs():
                     # TAB 1: IMAGE UPLOAD
-                    with gr.TabItem("📸 1. Photo Compliance Audit") as tab_img:
+                    with gr.TabItem("1. Photo Inspection") as tab_img:
                         gr.HTML(
                             """
                             <div class="ss-workflow-strip">
                                 <div class="ss-step-box">
                                     <span class="ss-step-num">1</span>
-                                    <div class="ss-step-text"><b>Upload or Pick Sample</b>Drop any site photo or click a sample thumbnail below (includes turban &amp; crew tests).</div>
+                                    <div class="ss-step-text"><b>Upload or Pick Sample</b>Drop a site photo or click one of the sample thumbnails below.</div>
                                 </div>
                                 <div class="ss-step-box">
                                     <span class="ss-step-num">2</span>
-                                    <div class="ss-step-text"><b>Instant AI Headgear Audit</b>Auto-runs on upload. Green = verified hard hat; Red = bare head, cap, turban, or muffler.</div>
+                                    <div class="ss-step-text"><b>Headgear Check</b>Runs automatically on upload. Green = hard hat; Red = bare head, cap, turban, or scarf.</div>
                                 </div>
                                 <div class="ss-step-box">
                                     <span class="ss-step-num">3</span>
-                                    <div class="ss-step-text"><b>Fine-Tune or Log to CSV</b>Drag the Confidence slider on the right to re-score live, or check the box to log to CSV.</div>
+                                    <div class="ss-step-text"><b>Adjust Threshold or Log</b>Move the Confidence slider on the right to re-score, or check the box to append to CSV.</div>
                                 </div>
                             </div>
                             """
                         )
                         with gr.Row():
-                            img_input = gr.Image(type="numpy", label="Input Inspection Photo", height=410)
-                            img_output = gr.Image(type="numpy", label="AI Compliance Audit Output (Green = Helmet, Red = Violation)", height=410)
+                            img_input = gr.Image(type="numpy", label="Input Photo", height=410)
+                            img_output = gr.Image(type="numpy", label="Detection Output (Green = Helmet, Red = No Helmet)", height=410)
                         with gr.Row():
-                            img_run_btn = gr.Button("🔍 Run Compliance Audit on Photo", variant="primary")
-                            img_log_chk = gr.Checkbox(value=False, label="Append single-photo violations to the immutable CSV audit log")
+                            img_run_btn = gr.Button("Run Detection on Photo", variant="primary")
+                            img_log_chk = gr.Checkbox(value=False, label="Append single-photo violations to logs/violations.csv")
                         if sample_images:
                             gr.Examples(
                                 examples=[[p] for p in sample_images],
                                 inputs=[img_input],
-                                label="One-Click Benchmark & Edge-Case Photos (Construction Crews + Turban Rejection Test)",
+                                label="Sample Site Photos",
                             )
 
                     # TAB 2: VIDEO UPLOAD
-                    with gr.TabItem("🎬 2. Video Stream Monitor") as tab_vid:
+                    with gr.TabItem("2. Video Stream Monitor") as tab_vid:
                         gr.HTML(
                             """
                             <div class="ss-workflow-strip">
                                 <div class="ss-step-box">
                                     <span class="ss-step-num">1</span>
-                                    <div class="ss-step-text"><b>Load Site Footage</b>Upload an <code>.mp4</code> / <code>.webm</code> clip or select one of the 5 benchmark videos below.</div>
+                                    <div class="ss-step-text"><b>Load Video Clip</b>Upload an <code>.mp4</code> / <code>.webm</code> file or choose one of the 5 test videos below.</div>
                                 </div>
                                 <div class="ss-step-box">
                                     <span class="ss-step-num">2</span>
-                                    <div class="ss-step-text"><b>8-Frame Temporal Tracking</b>Click <b>Run Video Safety Monitor</b>. Brief flickers (&lt;8 frames) are filtered out automatically.</div>
+                                    <div class="ss-step-text"><b>8-Frame Confirmation</b>Click <b>Run Video Monitor</b>. Transient flickers (&lt;8 frames) are ignored.</div>
                                 </div>
                                 <div class="ss-step-box">
                                     <span class="ss-step-num">3</span>
-                                    <div class="ss-step-text"><b>Review Evidence &amp; CSV</b>Confirmed violations trigger an on-screen red alert, save a snapshot, and log a CSV row.</div>
+                                    <div class="ss-step-text"><b>Inspect Snapshots &amp; CSV</b>Confirmed violations trigger a red alert banner, save a JPEG, and log a CSV row.</div>
                                 </div>
                             </div>
                             """
                         )
                         with gr.Row():
-                            vid_input = gr.Video(label="Source Video Stream (.mp4 / .webm, up to 200 MB)", height=410)
-                            vid_output = gr.Video(label="Annotated Telemetry Stream with Live HUD & Violation Alerts", height=410)
-                        vid_run_btn = gr.Button("▶️ Run Video Safety Monitor (8-Frame Confirmation + Evidence Capture)", variant="primary")
+                            vid_input = gr.Video(label="Input Video (.mp4 / .webm, up to 200 MB)", height=410)
+                            vid_output = gr.Video(label="Annotated Output Video", height=410)
+                        vid_run_btn = gr.Button("Run Video Monitor (8-Frame Confirmation)", variant="primary")
                         if sample_videos:
                             gr.HTML(
                                 """
                                 <div class="ss-scenario-grid">
-                                    <div class="ss-scenario-card"><code>video4_mixed</code><br><b>Mixed Crew</b><br>🔴 Expect: <b>2 Alerts</b></div>
-                                    <div class="ss-scenario-card"><code>video3_takeoff</code><br><b>Helmet Off &amp; On</b><br>🔴 Expect: <b>2 Alerts</b></div>
-                                    <div class="ss-scenario-card"><code>video2_long</code><br><b>15s Continuous</b><br>🔴 Expect: <b>1 Alert</b></div>
-                                    <div class="ss-scenario-card"><code>video1_helmets</code><br><b>100% Compliant</b><br>🟢 Expect: <b>0 Alerts</b></div>
-                                    <div class="ss-scenario-card"><code>video5_walkpast</code><br><b>0.6s Walk-Past</b><br>🟢 Expect: <b>0 Alerts</b></div>
+                                    <div class="ss-scenario-card"><code>video4_mixed</code><br><b>Mixed Crew</b><br>Expected: <b>2 Alerts</b></div>
+                                    <div class="ss-scenario-card"><code>video3_takeoff</code><br><b>Helmet Off &amp; On</b><br>Expected: <b>2 Alerts</b></div>
+                                    <div class="ss-scenario-card"><code>video2_long</code><br><b>15s Continuous</b><br>Expected: <b>1 Alert</b></div>
+                                    <div class="ss-scenario-card"><code>video1_helmets</code><br><b>All Helmets</b><br>Expected: <b>0 Alerts</b></div>
+                                    <div class="ss-scenario-card"><code>video5_walkpast</code><br><b>0.6s Walk-Past</b><br>Expected: <b>0 Alerts</b></div>
                                 </div>
                                 """
                             )
                             gr.Examples(
                                 examples=[[p] for p in sample_videos],
                                 inputs=[vid_input],
-                                label="5 Ground-Truth Benchmark Videos (Click to Load Clip, Then Click 'Run Video Safety Monitor')",
+                                label="Sample Test Videos (Click a Clip, Then Click 'Run Video Monitor')",
                             )
 
                     # TAB 3: LIVE WEBCAM
-                    with gr.TabItem("📹 3. Live Camera Telemetry") as tab_cam:
+                    with gr.TabItem("3. Live Webcam Feed") as tab_cam:
                         gr.HTML(
                             """
                             <div class="ss-workflow-strip">
                                 <div class="ss-step-box">
                                     <span class="ss-step-num">1</span>
-                                    <div class="ss-step-text"><b>Grant Camera Access</b>Click the camera icon below and select <b>Allow</b> in your browser's permission prompt.</div>
+                                    <div class="ss-step-text"><b>Allow Camera Access</b>Click the camera icon below and allow webcam access in your browser.</div>
                                 </div>
                                 <div class="ss-step-box">
                                     <span class="ss-step-num">2</span>
-                                    <div class="ss-step-text"><b>1-Second Helmet Detection</b>Scans every second in real time. Construction helmets show <b>helmet (green)</b>; caps, turbans, mufflers &amp; bare heads show <b>no_helmet (red)</b>.</div>
+                                    <div class="ss-step-text"><b>Live Detection</b>Evaluates frames continuously. Hard hats show <b>helmet (green)</b>; caps, turbans, scarves &amp; bare heads show <b>no_helmet (red)</b>.</div>
                                 </div>
                                 <div class="ss-step-box">
                                     <span class="ss-step-num">3</span>
-                                    <div class="ss-step-text"><b>1-Second Alert &amp; Capture</b>Violations are confirmed within <b>1.0 second</b> and saved automatically to the Evidence Vault.</div>
+                                    <div class="ss-step-text"><b>Alert &amp; Snapshot</b>Sustained violations (~1.0s) are logged automatically to the gallery and CSV table.</div>
                                 </div>
                             </div>
                             """
@@ -1509,57 +1495,57 @@ def build_app() -> gr.Blocks:
                                 sources=["webcam"],
                                 type="numpy",
                                 streaming=True,
-                                label="Live Camera Feed (Click Camera Icon to Start 1-Second Detection Stream)",
+                                label="Webcam Input (Click Camera Icon to Start)",
                                 height=390,
                             )
                             webcam_output = gr.Image(
                                 type="numpy",
-                                label="Real-Time Annotated Telemetry Output (1-Second Detection Cycle)",
+                                label="Annotated Live Output",
                                 height=390,
                             )
                         with gr.Row():
-                            webcam_snap_btn = gr.Button("📸 Run Instant Audit on Current Camera Frame", variant="primary")
-                            webcam_reset_btn = gr.Button("🔄 Reset Camera Session Counter", variant="secondary")
+                            webcam_snap_btn = gr.Button("Check Current Frame", variant="primary")
+                            webcam_reset_btn = gr.Button("Reset Session Counter", variant="secondary")
 
-                with gr.Accordion("🛡️ Enterprise Operating Envelope, Headgear Policy & Technical Specs", open=False):
+                with gr.Accordion("Notes & Operating Limitations", open=False):
                     gr.Markdown(
-                        "- **Strict Hard-Hat Verification:** Combines **YOLOv8s (`models/best.pt` / `best.onnx`)**, **YOLOv8n-Pose (`models/yolov8n-pose.pt`)** for close-up and dynamic moving head localization, and a resolution-equalized **MobileNetV3 Headgear Verifier (`models/headgear_verifier.pt`)** so baseball caps, turbans (`dastar`/`pagri`), mufflers/scarves, hoodies, and hands are never misclassified as safety helmets.\n"
-                        "- **Optimal Camera Placement:** Designed for daylight or well-lit indoor workspaces at `0.4 m – 25 m` camera distance. Heads smaller than `15×15 px` or occluded `> 65%` may require lowering the confidence threshold to `0.25`.\n"
-                        "- **Privacy-Preserving Episode Tracking:** Tracks consecutive violation frames with a 45-frame cooldown and same-head IoU deduplication (`IoU ≥ 0.45`) without storing biometric facial-recognition profiles."
+                        "- **Headgear Verification:** Uses YOLOv8s (`models/best.pt` / `best.onnx`), YOLOv8n-Pose (`models/yolov8n-pose.pt`) for close-up head localization, and a MobileNetV3 headgear classifier (`models/headgear_verifier.pt`) so caps, turbans, scarves, hoodies, and hands are not misclassified as hard hats.\n"
+                        "- **Camera Distance & Lighting:** Trained primarily on daytime and well-lit indoor construction sites (0.4 m to 25 m). Very distant heads (< 15x15 px) or heavy occlusion (> 65%) may require lowering the confidence threshold to 0.25.\n"
+                        "- **Episode Tracking:** Tracks consecutive violation frames with a 45-frame cooldown and same-head IoU deduplication (IoU >= 0.45) without person re-identification across cameras."
                     )
 
-            # RIGHT COLUMN: Executive Command Center (Telemetry, Controls, Evidence Vault & CSV Audit Trail)
+            # Right Column: Telemetry, Controls, Evidence Gallery & CSV Log
             with gr.Column(scale=5):
                 gr.HTML(
                     '<div class="ss-section-header">'
-                    "<span>01 · Live Telemetry Readout</span>"
-                    '<span class="ss-section-tag">REAL-TIME KPI</span>'
+                    "<span>01 · Live Metrics</span>"
+                    '<span class="ss-section-tag">STATUS</span>'
                     "</div>"
                 )
                 with gr.Row():
                     fps_box = gr.Textbox(
                         value="Ready",
-                        label="⚡ Throughput (FPS / Latency)",
+                        label="Processing Speed (FPS)",
                         interactive=False,
                         elem_classes=["metric-box"],
                     )
                     total_violations_box = gr.Textbox(
                         value=f"0 in current run ({len(load_violation_log_df())} total logged)",
-                        label="🚨 Confirmed Violations (Session / Vault)",
+                        label="Confirmed Violations (Current / Total)",
                         interactive=False,
                         elem_classes=["metric-box"],
                     )
                 compliant_box = gr.Textbox(
                     value="0 wearing helmet / 0 no-helmet",
-                    label="🦺 Active Headgear Breakdown (Compliant vs. Violation)",
+                    label="Detection Count (Helmet vs. No-Helmet)",
                     interactive=False,
                     elem_classes=["metric-box"],
                 )
 
                 gr.HTML(
                     '<div class="ss-section-header">'
-                    "<span>02 · Detection Sensitivity &amp; Engine Tuning</span>"
-                    '<span class="ss-section-tag">PARAMETERS</span>'
+                    "<span>02 · Detection Parameters</span>"
+                    '<span class="ss-section-tag">CONTROLS</span>'
                     "</div>"
                 )
                 conf_slider = gr.Slider(
@@ -1567,11 +1553,11 @@ def build_app() -> gr.Blocks:
                     maximum=0.90,
                     value=DEFAULT_CONF_THRESHOLD,
                     step=0.05,
-                    label="🎯 Detection Confidence Threshold (--conf)",
-                    info="Recommended: 0.35 (F1 peak). Use 0.25 for distant cameras; use 0.50+ for high-strictness close-up gates.",
+                    label="Confidence Threshold (--conf)",
+                    info="Default: 0.35 (F1 peak). Lower to 0.25 for distant cameras; raise to 0.50+ for stricter filtering.",
                 )
 
-                with gr.Accordion("⚙️ Advanced Temporal Confirmation & Speed Controls", open=False):
+                with gr.Accordion("Temporal Confirmation & Speed Settings", open=False):
                     with gr.Row():
                         confirm_slider = gr.Slider(
                             minimum=1,
@@ -1579,7 +1565,7 @@ def build_app() -> gr.Blocks:
                             value=DEFAULT_CONFIRM_FRAMES,
                             step=1,
                             label="Consecutive Frames to Confirm Alert",
-                            info="Default: 8 frames (~0.27s @ 30 FPS) to suppress 1-frame flickers.",
+                            info="Default: 8 frames (~0.27s @ 30 FPS) to ignore single-frame flickers.",
                         )
                         cooldown_slider = gr.Slider(
                             minimum=10,
@@ -1587,14 +1573,14 @@ def build_app() -> gr.Blocks:
                             value=DEFAULT_COOLDOWN_FRAMES,
                             step=5,
                             label="Alert Cooldown Window (Frames)",
-                            info="Default: 45 frames between alerts to prevent duplicate logging.",
+                            info="Default: 45 frames between alerts to avoid duplicate logging.",
                         )
                     with gr.Row():
                         imgsz_dropdown = gr.Dropdown(
                             choices=IMGSZ_CHOICES,
                             value=speed_defaults["imgsz"],
                             label="Video Inference Resolution (px)",
-                            info="640 = full resolution (GPU default); 480 / 416 = 2.2x–3.0x faster on CPU.",
+                            info="640 = full resolution (GPU default); 480 / 416 = faster on CPU.",
                         )
                         skip_slider = gr.Slider(
                             minimum=1,
@@ -1602,22 +1588,22 @@ def build_app() -> gr.Blocks:
                             value=speed_defaults["skip"],
                             step=1,
                             label="Video Frame Stride (Every Nth Frame)",
-                            info="1 = every frame; 2 = every 2nd frame (3.5x combined CPU speedup).",
+                            info="1 = every frame; 2 = every 2nd frame (faster on CPU).",
                         )
 
                 gr.HTML(
                     '<div class="ss-section-header">'
-                    "<span>03 · Evidence Vault &amp; Audit Trail</span>"
-                    '<span class="ss-section-tag">IMMUTABLE LOG</span>'
+                    "<span>03 · Violation Evidence &amp; CSV Log</span>"
+                    '<span class="ss-section-tag">RECORDS</span>'
                     "</div>"
                 )
                 with gr.Row():
-                    refresh_btn = gr.Button("🔄 Sync Vault & Audit Table", variant="secondary", size="sm")
-                    clear_btn = gr.Button("🗑️ Purge Vault & Reset Session", variant="stop", size="sm")
+                    refresh_btn = gr.Button("Refresh Log & Gallery", variant="secondary", size="sm")
+                    clear_btn = gr.Button("Clear Saved Logs", variant="stop", size="sm")
 
                 evidence_gallery = gr.Gallery(
                     value=load_evidence_gallery(),
-                    label="📸 Timestamped Violation Evidence Vault (violations/*.jpg — Click Any Snapshot to Inspect)",
+                    label="Saved Violation Snapshots (violations/*.jpg)",
                     columns=3,
                     height=215,
                     object_fit="contain",
@@ -1625,22 +1611,22 @@ def build_app() -> gr.Blocks:
 
                 log_table = gr.Dataframe(
                     value=load_violation_log_df(),
-                    label="📋 Append-Only Violation Audit Log (logs/violations.csv — Newest First)",
+                    label="Violation Log (logs/violations.csv)",
                     interactive=False,
                     wrap=True,
                 )
-                with gr.Accordion("📥 Export CSV Audit Report (logs/violations.csv)", open=False):
+                with gr.Accordion("Download CSV Log (logs/violations.csv)", open=False):
                     csv_download = gr.File(
                         value=get_csv_download_path(),
-                        label="Download Full CSV Audit Report",
+                        label="Download logs/violations.csv",
                         interactive=False,
                     )
 
         gr.HTML(
-            f"""
+            """
             <div class="ss-footer">
-                <span><b>SiteSentinel Enterprise Safety Platform</b> · YOLOv8s + Pose Keypoint Tracker + 3-Class Headgear Verifier</span>
-                <span>Validated on 5,000 Construction Images (0 Data Leakage) · 84.03% Test mAP@0.5 · 100% 5-Video Violation Recall</span>
+                <span><b>SiteSentinel</b> · YOLOv8s + YOLOv8n-Pose + MobileNetV3 Headgear Verifier</span>
+                <span>5,000-Image Dataset · 84.03% Test mAP@0.5 · 8-Frame Violation Confirmation</span>
             </div>
             """
         )

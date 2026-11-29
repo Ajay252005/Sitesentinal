@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Checkpoint 2: Environment, GPU/Accelerator & Dataset Visibility Verifier.
-Runs identically inside Google Colab (CUDA T4 GPU) and locally (CUDA / Apple MPS / CPU).
+Environment, hardware accelerator, and dataset configuration checker (`src/verify_env.py`).
+Runs both inside Google Colab (CUDA T4 GPU) and locally (CUDA / Apple MPS / CPU).
 """
 
 import json

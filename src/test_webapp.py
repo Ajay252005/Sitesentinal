@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Checkpoint 7 — Complete 9-Point Web Application Verification & Visual Evidence Suite.
-Tests every item from the 9-point Checkpoint 7 checklist and generates README screenshots
-and an animated full-video-run GIF in docs/.
+Integration test suite for the SiteSentinel Gradio web application (`src/test_webapp.py`).
+Tests image mode, video mode, webcam streaming, controls, temporary directory cleanup,
+and exports updated preview images to `docs/`.
 """
 
 import json
@@ -69,7 +69,7 @@ def check_point1_clean_launch_and_paths() -> dict:
 def check_point2_image_mode() -> tuple[dict, np.ndarray]:
     """
     Test 6 diverse images (clear helmet, clear no-helmet, several people, dark image, tiny 64x64, large 2560x1920)
-    plus 3 bad inputs (None, empty array, corrupted non-image file) and verify parity with Checkpoint 5.
+    plus 3 bad inputs (None, empty array, corrupted non-image file) and verify detection parity.
     """
     val_dir = ROOT / "data" / "valid" / "images"
     test_dir = ROOT / "data" / "test" / "images"
@@ -107,7 +107,7 @@ def check_point2_image_mode() -> tuple[dict, np.ndarray]:
         if name == "3_several_people_mixed":
             multi_annotated = ann
 
-    # Verify parity with Checkpoint 5 script on p_multi
+    # Verify parity with direct inference on p_multi
     model, device = get_model()
     p_multi_bgr = cv2.imread(str(p_multi))
     raw_res = model.predict(source=p_multi_bgr, imgsz=640, conf=0.35, device=device, verbose=False)[0]
@@ -139,7 +139,7 @@ def check_point2_image_mode() -> tuple[dict, np.ndarray]:
 def check_point3_video_mode() -> tuple[dict, str]:
     """
     Test:
-      1. Short video (20.0s, 200 frames: video4_multi_person_mixed.mp4) -> matches Checkpoint 6 (2 violations)
+      1. Short video (20.0s, 200 frames: video4_multi_person_mixed.mp4) -> 2 confirmed violations
       2. Longer video (60.0s, 600 frames = 1 minute constructed by concatenating Videos 2, 3, 4) -> 5 violations
       3. Second video upload (video1_all_helmets.mp4) right after -> starts fresh with 0 violations in current video
       4. Output video frame rate & frame count match input video (not sped up or slowed down)

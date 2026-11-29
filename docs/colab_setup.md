@@ -1,44 +1,33 @@
-# Checkpoint 2: Google Colab (T4 GPU), Environment & Smoke Test Guide
+# Google Colab Setup & Smoke Test Notes
 
-This guide covers all **7 Checkpoint 2 verification requirements**: GPU verification, Google Drive persistence, library version logging, dataset verification in Colab, the end-to-end `yolov8n` smoke test, Colab session limit handling, and Git repository hygiene.
+This document summarizes the Google Colab (Tesla T4 GPU) setup, Google Drive persistence configuration, and initial pipeline smoke test before running the full training jobs.
 
 ---
 
-## 7-Point Verification Checklist
+## Environment Checklist
 
-1. **GPU is Active**
-   - In Colab: `torch.cuda.is_available()` prints `True` and `!nvidia-smi` lists a **Tesla T4 (~15 GB VRAM)**.
-   - Locally: `torch.backends.mps.is_available()` is `True` (`Apple Silicon Metal (MPS)`).
-2. **Google Drive is Mounted and Writable**
-   - Mounts `/content/drive` and creates `/content/drive/MyDrive/SiteSentinel/runs`.
-   - Writes `drive_write_test.txt` to Google Drive and reads it back to prove results survive after a session disconnect.
-3. **Libraries Installed & Versions Recorded**
-   - `ultralytics.checks()` runs without errors.
-   - Versions pinned/recorded in `README.md`:
-     - Python `3.13.5` (local) / `3.11+` (Colab)
-     - PyTorch `2.15.0`
-     - Ultralytics `8.4.218`
-     - Roboflow `1.7.3`
-4. **Dataset in Colab Matches Checkpoint 1**
-   - `train`: `3,500` images + `3,500` labels
-   - `valid`: `1,000` images + `1,000` labels
-   - `test`: `500` images + `500` labels
-   - `data.yaml` paths explicitly match the runtime directory (`/content/data` in Colab, `/Users/ajayparmar/SiteSentinal/data` locally).
-   - Opens 3 images (`train`, `valid`, `test`) and runs `Image.verify()` to confirm zero file corruption.
-5. **Smoke Test (`yolov8n.pt`, 1–2 Epochs)**
-   - Runs a real training job (`yolov8n.pt`), verifies `nc=2` (`0: helmet`, `1: no_helmet`), runs validation at the end of the epoch (`Precision`, `Recall`, `mAP50`, `mAP50-95`), verifies `weights/best.pt` and `results.png`, copies the run to persistent storage, and deletes the temporary test run afterwards so it never mixes with Checkpoint 3's baseline.
-   - Automated script: [`src/smoke_test.py`](../src/smoke_test.py) (report saved to [`data/smoke_test_report.json`](../data/smoke_test_report.json)).
-6. **Colab Session Limits & Resuming Training**
-   - Free Colab sessions disconnect after inactivity or daily GPU quota limits.
-   - Because all Checkpoint 3 runs write directly to `/content/drive/MyDrive/SiteSentinel/runs/<run_name>`, every epoch saves `weights/last.pt` to Drive.
-   - To resume an interrupted training run after reconnecting a T4 GPU:
+1. **GPU Acceleration**
+   - In Colab: `torch.cuda.is_available()` returns `True` on a Tesla T4 (~15 GB VRAM).
+   - Locally: `torch.backends.mps.is_available()` returns `True` on Apple Silicon (MPS).
+2. **Google Drive Persistence**
+   - Mounts `/content/drive` and writes checkpoints directly to `/content/drive/MyDrive/SiteSentinel/runs` so training state is preserved if a Colab session disconnects.
+3. **Key Library Versions**
+   - Python 3.11+ (Colab) / 3.13 (local)
+   - PyTorch 2.2+
+   - Ultralytics 8.3+
+   - Roboflow 1.1+
+4. **Dataset Split Verification**
+   - `train`: 3,500 images + 3,500 YOLO label files
+   - `valid`: 1,000 images + 1,000 YOLO label files
+   - `test`: 500 images + 500 YOLO label files
+   - `data/data.yaml` uses portable relative paths (`path: .`) so it works identically on local machines and in Colab.
+5. **1-Epoch Smoke Test (`src/smoke_test.py`)**
+   - Runs a quick 1-epoch training and validation pass with `yolov8n.pt` on a subset of the data to verify label loading, class mapping (`0: helmet`, `1: no_helmet`), metric logging, and weight export before launching full training runs.
+6. **Resuming Interrupted Colab Runs**
+   - Since each epoch writes `weights/last.pt` to Google Drive, an interrupted session can be resumed with:
      ```python
      from ultralytics import YOLO
 
-     model = YOLO("/content/drive/MyDrive/SiteSentinel/runs/baseline_yolov8n/weights/last.pt")
+     model = YOLO("/content/drive/MyDrive/SiteSentinel/runs/run3_final_yolov8s/weights/last.pt")
      model.train(resume=True)
      ```
-7. **GitHub Repo & First Commit**
-   - Folder structure (`data/`, `models/`, `src/`, `docs/`, `notebooks/`, `scripts/`, `assets/`, `README.md`) is in place.
-   - `.gitignore` excludes `data/train/`, `data/valid/`, `data/test/`, `*.cache`, `runs/`, `*.pt`, and `.env` / API key files.
-   - Zero hardcoded API keys in any code file or notebook cell.

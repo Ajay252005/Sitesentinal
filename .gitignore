@@ -24,10 +24,13 @@ __pycache__/
 venv/
 env/
 
-# Model checkpoints & training outputs (keep models/README.md tracked)
+# Model checkpoints & training outputs (keep models/README.md and production weights tracked)
 runs/
 *.pt
 !models/README.md
+!models/best.pt
+!models/headgear_verifier.pt
+!models/yolov8n-pose.pt
 
 # Logs & runtime evidence outputs
 logs/
